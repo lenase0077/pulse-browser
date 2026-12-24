@@ -1,0 +1,12 @@
+[package]
+name = "downloads-destination-gate"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Isolated no-overwrite download destination planning/finalization foundation for rune-shell (no UI, no WebView2, no download enabling)"
+
+# Own workspace root: keep this crate isolated from rune-shell/Pulse workspaces.
+[workspace]
+
+# Pure planning + small std::fs finalization helpers. No unsafe, no OS/COM, no UI.
+[dependencies]

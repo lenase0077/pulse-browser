@@ -1,0 +1,4976 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod accelerators;
+#[cfg(windows)]
+mod audio_webview;
+#[cfg(debug_assertions)]
+mod dev_ui;
+#[cfg(windows)]
+mod favicon_webview;
+#[cfg(windows)]
+mod find_webview;
+#[cfg(windows)]
+mod fullscreen_webview;
+#[cfg(windows)]
+mod navigation;
+#[cfg(windows)]
+mod shield_webview;
+/// Stub so `src/navigation.rs` (compiled in the bin crate) can resolve
+/// `crate::tabs::TabId` like it does in the lib crate.
+mod tabs {
+    pub use pulse_browser::tabs::TabId;
+}
+#[cfg(windows)]
+mod permissions;
+#[cfg(windows)]
+mod privacy_webview;
+mod start_page;
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use pulse_browser::bookmarks::{Bookmark, BookmarkError, Bookmarks, validate_bookmark_url};
+use pulse_browser::history::{History, HistoryError};
+use pulse_browser::import::{self, BrowserSource};
+use pulse_browser::preferences::{
+    ALLOWED_SLEEP_SECS, Density, LayoutMode, Preferences, PreferencesError, SearchEngine,
+    ThemePalette, ThemePreset, TrackingPrevention, validate_hex_color,
+};
+use pulse_browser::session::{self, Session, SessionError};
+use pulse_browser::shield::ShieldEngine;
+use pulse_browser::site_permissions::{
+    SitePermission, SitePermissions, SitePermissionsError, normalize_origin,
+};
+use pulse_browser::tab_sleep;
+use pulse_browser::tabs::{TabId, Tabs};
+use serde::{Deserialize, Serialize};
+use url::Url;
+#[cfg(windows)]
+use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+use winit::{
+    application::ApplicationHandler,
+    event::WindowEvent,
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    window::{Fullscreen, Icon, Window, WindowId},
+};
+#[cfg(windows)]
+use wry::WebViewBuilderExtWindows;
+use wry::{
+    NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebContext,
+    WebView, WebViewBuilder,
+    dpi::{LogicalPosition, LogicalSize},
+    http::{
+        Response,
+        header::{CONTENT_TYPE, HeaderName},
+    },
+};
+
+/// Height of the trusted chrome webview in top mode: tab strip (38px) + toolbar (48px).
+const TOOLBAR_HEIGHT: u32 = 86;
+/// Height of the always-visible Bookmarks Bar when pinned in top mode.
+const BOOKMARKS_BAR_HEIGHT: u32 = 38;
+/// Extra height of the compact Find-in-Page / Bookmarks bar. Native-owned.
+/// request closed/compact/open but never an arbitrary size.
+const COMPACT_PANEL_HEIGHT: u32 = 52;
+/// Extra height of the expandable panels. Native-owned; the trusted chrome can
+/// request closed/compact/open but never an arbitrary size.
+const PANEL_HEIGHT: u32 = 220;
+/// Width of the vertical sidebar when no panel is open.
+const SIDEBAR_WIDTH: u32 = 240;
+/// Width of the vertical sidebar when a panel is open.
+const SIDEBAR_PANEL_WIDTH: u32 = 340;
+/// Page webviews keep at least this many logical pixels of width in sidebar mode when room permits.
+const MIN_PAGE_WIDTH: u32 = 300;
+/// Page webviews are never squeezed below this many logical pixels.
+const MIN_PAGE_HEIGHT: u32 = 120;
+/// Window minimum width.
+const MIN_WIDTH: u32 = 560;
+/// Window minimum height: toolbar + panel + a usable page.
+const MIN_INNER_HEIGHT: u32 = TOOLBAR_HEIGHT + PANEL_HEIGHT + MIN_PAGE_HEIGHT;
+
+/// Native-owned panel size mode. Chrome selects from this closed set only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PanelMode {
+    Closed,
+    Compact,
+    Open,
+}
+/// Exact local start-page URL. Canonical `pulse-home://localhost/` is only the
+/// post-revert handler form; it is never persisted or accepted as a tab URL.
+const START_PAGE_URL: &str = "https://pulse-home.localhost/";
+const HOME: &str = START_PAGE_URL;
+const CHROME_URL: &str = "pulse://localhost/";
+/// Upper bound for one IPC body. Chrome commands are tiny; anything larger is
+/// not a legitimate request.
+const MAX_IPC_BYTES: usize = 4096;
+/// Fail-closed deadline for the startup permission revocation. If WebView2 never
+/// reports completion, exit before any page webview is created.
+const PERMISSION_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+/// Upper bound for a `bookmark.open`/`bookmark.remove` URL/JSON payload.
+const MAX_BOOKMARK_TARGET_BYTES: usize = 2048;
+/// Interval between background-tab sleep sweeps.
+const SLEEP_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
+/// Maximum number of recently closed tabs kept for Ctrl+Shift+T.
+const MAX_CLOSED_TABS: usize = 20;
+/// Minimum/maximum/step page zoom factors.
+const MIN_ZOOM: f64 = 0.5;
+const MAX_ZOOM: f64 = 2.0;
+const ZOOM_STEP: f64 = 0.1;
+
+#[derive(Deserialize)]
+struct Command {
+    action: String,
+    #[serde(default)]
+    value: String,
+}
+
+/// `bookmark.open`/`bookmark.remove` payload. Accepts a bare URL string or
+/// `{"url": "..."}`; malformed values are rejected. Membership in the native
+/// bookmark list is checked separately; `MAX_IPC_BYTES` bounds size.
+#[derive(Deserialize)]
+struct BookmarkTarget {
+    url: String,
+}
+
+#[derive(Serialize)]
+struct TabState<'a> {
+    id: u64,
+    url: &'a str,
+    title: &'a str,
+    active: bool,
+    sleeping: bool,
+    loading: bool,
+    pinned: bool,
+    private: bool,
+    audible: bool,
+    muted: bool,
+    favicon: &'a str,
+}
+
+#[derive(Serialize)]
+struct BookmarkView<'a> {
+    url: &'a str,
+    title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<&'a str>,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    favicon: &'a str,
+}
+
+#[derive(Deserialize)]
+struct BookmarkEditCommand {
+    url: String,
+    title: String,
+    #[serde(default)]
+    folder: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct DownloadRecord {
+    id: u64,
+    filename: String,
+    path: String,
+    status: String,
+}
+
+#[derive(Serialize)]
+struct SitePermissionsState {
+    origin: String,
+    grants: Vec<&'static str>,
+    writable: bool,
+    error: String,
+}
+
+#[derive(Deserialize)]
+struct SitePermissionCommand {
+    permission: String,
+    allowed: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct ImporterOption {
+    id: &'static str,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
+struct ShieldState {
+    enabled: bool,
+    tab_blocked: u64,
+    total_blocked: u64,
+    rules: usize,
+}
+
+#[derive(Serialize)]
+struct PreferencesState<'a> {
+    preset: &'static str,
+    accent_override: Option<&'a str>,
+    density: &'static str,
+    layout: &'static str,
+    glow: bool,
+    sleep_after_secs: u64,
+    search_engine: &'static str,
+    shield_enabled: bool,
+    shield_rules: usize,
+    sounds: bool,
+    allow_new_tab_links: bool,
+    allow_downloads: bool,
+    tracking_prevention: &'static str,
+    https_first: bool,
+    clear_cookies_on_exit: bool,
+    show_bookmarks_bar: bool,
+    importers: Vec<ImporterOption>,
+    palette: ThemePalette,
+    writable: bool,
+    error: &'a str,
+}
+
+#[derive(Serialize)]
+struct PerformanceState {
+    total_tabs: usize,
+    loaded_tabs: usize,
+    sleeping_tabs: usize,
+}
+
+#[derive(Serialize)]
+struct NavState {
+    can_back: bool,
+    can_forward: bool,
+}
+
+enum BrowserEvent {
+    Command(String),
+    Navigated {
+        tab: TabId,
+        url: String,
+    },
+    PermissionsChecked(Result<(), String>),
+    PermissionsTimedOut,
+    /// `navigation::` observer. `apply_navigation` does NOT prove success.
+    /// History uses only `IsSuccess` + `NavigationStarting` + `navigation_id`.
+    #[cfg(windows)]
+    NavigationCompleted(navigation::NavigationCompleted),
+    /// One-shot, per-tab navigation tracker fail-closed notice. No URL.
+    #[cfg(windows)]
+    NavigationSafetyDisabled(navigation::NavigationSafetyDisabled),
+    /// Debug-only notification that a local UI HTML file changed on disk.
+    #[cfg(debug_assertions)]
+    DevUiReload(dev_ui::DevUiReload),
+    /// Periodic check to put idle background tabs to sleep.
+    SleepSweep,
+    /// Document title updated for a tab (in-memory only; never persisted).
+    TitleChanged {
+        tab: TabId,
+        title: String,
+    },
+    /// Main-frame page load started or finished for a tab.
+    PageLoadChanged {
+        tab: TabId,
+        loading: bool,
+    },
+    /// Pulse Shield blocked an ad/tracker request in a tab.
+    #[cfg(windows)]
+    ShieldBlocked {
+        tab: TabId,
+    },
+    /// Opt-in new-tab link request intercepted safely.
+    NewTabRequested(String),
+    /// Popup blocked while new-tab links are disabled.
+    PopupBlocked,
+    /// Download blocked while downloads are disabled.
+    DownloadBlocked,
+    /// Opt-in download started into the Downloads directory.
+    DownloadStarted {
+        id: u64,
+        filename: String,
+        path: String,
+    },
+    /// Opt-in download completed or failed.
+    DownloadFinished {
+        id: Option<u64>,
+        filename: String,
+        success: bool,
+    },
+    /// Global shortcut captured inside a focused page WebView2.
+    #[cfg(windows)]
+    Accelerator(accelerators::AcceleratorAction),
+    /// Tab audio playback started or stopped.
+    #[cfg(windows)]
+    AudioPlayingChanged {
+        tab: TabId,
+        playing: bool,
+    },
+    /// Native Find-in-Page match counts updated.
+    #[cfg(windows)]
+    FindCounts {
+        tab: TabId,
+        active: i32,
+        total: i32,
+    },
+    /// Site permission request denied by default policy.
+    PermissionDenied {
+        tab: TabId,
+        origin: String,
+        kind: SitePermission,
+    },
+    /// Background Shield filter list update completed.
+    ShieldListsUpdated(Result<usize, String>),
+    /// Non-destructive WebView2 tab suspension completed.
+    #[cfg(windows)]
+    TabSuspended {
+        tab: TabId,
+        ok: bool,
+    },
+    /// Profile cookie/site-data cleanup completed.
+    #[cfg(windows)]
+    BrowsingDataCleared(Result<(), String>),
+    /// Real PNG favicon fetched for a tab as a `data:image/png;base64,...` URI.
+    #[cfg(windows)]
+    FaviconChanged {
+        tab: TabId,
+        data_uri: Option<String>,
+    },
+    /// HTML5 element fullscreen state changed for a tab (e.g. YouTube video).
+    #[cfg(windows)]
+    FullscreenChanged {
+        tab: TabId,
+        fullscreen: bool,
+    },
+}
+
+/// Result of applying one asynchronous navigation event to the tab model.
+#[derive(Debug, PartialEq, Eq)]
+enum NavigationUpdate {
+    /// Unknown (closed) tab or unchanged URL: drop the event.
+    Ignored,
+    /// A background tab changed URL.
+    Background,
+    /// The active tab changed URL.
+    Active,
+}
+
+struct App {
+    proxy: EventLoopProxy<BrowserEvent>,
+    window: Option<Window>,
+    chrome: Option<WebView>,
+    /// Tab model. The active tab is tracked by [`TabId`], never by index.
+    tabs: Tabs,
+    /// One independent webview (and therefore one independent history stack)
+    /// per open tab.
+    pages: HashMap<TabId, WebView>,
+    /// Observer subscriptions by `TabId`; retained for webview lifetime.
+    /// Removed (unregistering both handlers) before page webview drop.
+    /// Observer events are discarded; no history capture/persistence/UI.
+    #[cfg(windows)]
+    navigation_subscriptions: HashMap<TabId, navigation::NavigationSubscription>,
+    /// Pulse Shield WebView2 request-interception subscriptions by `TabId`.
+    #[cfg(windows)]
+    shield_subscriptions: HashMap<TabId, shield_webview::ShieldSubscription>,
+    /// Global keyboard shortcut subscriptions by `TabId`.
+    #[cfg(windows)]
+    accelerator_subscriptions: HashMap<TabId, accelerators::AcceleratorSubscription>,
+    /// Audio playing state subscriptions by `TabId`.
+    #[cfg(windows)]
+    audio_subscriptions: HashMap<TabId, audio_webview::AudioSubscription>,
+    /// Real favicon event subscriptions by `TabId`.
+    #[cfg(windows)]
+    favicon_subscriptions: HashMap<TabId, favicon_webview::FaviconSubscription>,
+    /// HTML5 fullscreen event subscriptions by `TabId`.
+    #[cfg(windows)]
+    fullscreen_subscriptions: HashMap<TabId, fullscreen_webview::FullscreenSubscription>,
+    /// Shared native Brave `adblock-rust` filter engine.
+    shield_engine: Arc<RwLock<ShieldEngine>>,
+    /// Base `%LOCALAPPDATA%\Pulse Browser` directory (for `shield.dat` snapshot cache).
+    data_directory: PathBuf,
+    /// Path to user/downloaded `filters.txt`.
+    filters_path: PathBuf,
+    /// Per-site permission persistence (default DENY).
+    site_permissions_path: PathBuf,
+    site_permissions: Arc<RwLock<SitePermissions>>,
+    site_permissions_writable: bool,
+    site_permissions_error: Option<String>,
+    /// Live current URL per tab shared with the permission handler.
+    tab_current_urls: HashMap<TabId, Arc<RwLock<String>>>,
+    /// Pinned, private (incognito), audible, and muted tab sets.
+    pinned_tabs: HashSet<TabId>,
+    private_tabs: HashSet<TabId>,
+    audible_tabs: HashSet<TabId>,
+    muted_tabs: HashSet<TabId>,
+    /// Session downloads list and opaque id counter.
+    downloads: Vec<DownloadRecord>,
+    next_download_id: Arc<AtomicU64>,
+    /// Shared lock-free enable flags read from WebView2 callbacks.
+    shield_enabled_flag: Arc<AtomicBool>,
+    allow_new_tab_links_flag: Arc<AtomicBool>,
+    allow_downloads_flag: Arc<AtomicBool>,
+    /// Per-tab and session-total blocked request counts.
+    shield_blocked_counts: HashMap<TabId, u64>,
+    shield_total_blocked: u64,
+    /// Last time `push_shield` was sent during a burst of blocked trackers.
+    last_shield_push: Option<Instant>,
+    /// Cached installed Chromium bookmark importers detected once at startup.
+    detected_importers: Vec<ImporterOption>,
+    /// Set by `"window.close"` IPC so the event loop exits cleanly.
+    exit_requested: bool,
+    /// Fallback downloads folder if `%USERPROFILE%\Downloads` is unavailable.
+    downloads_fallback_dir: PathBuf,
+    /// Opt-in history. Default OFF every launch. No recording until enabled.
+    history_enabled: bool,
+    history_path: PathBuf,
+    history: History,
+    /// False after load failure / write failure: history writes rejected.
+    history_writable: bool,
+    history_error: Option<String>,
+    /// Shared `Arc<AtomicU64>`, `0` disabled. `fetch_add` every toggle.
+    history_generation: Arc<AtomicU64>,
+    /// Tabs whose navigation tracker failed closed. Independent of consent:
+    /// history recording is rejected for these tabs until the tab is closed.
+    history_safety_disabled: HashSet<TabId>,
+    session_path: Option<PathBuf>,
+    web_context: WebContext,
+    permissions_ready: bool,
+    permission_completion: Arc<AtomicBool>,
+    /// Native-owned panel layout mode; chrome can request closed/compact/open
+    /// but cannot set arbitrary sizes.
+    panel_mode: PanelMode,
+    /// Bookmark storage path; read/write only, never remote content.
+    bookmarks_path: PathBuf,
+    /// Native source of truth; only updated after a successful `save`.
+    bookmarks: Bookmarks,
+    /// False after a bookmark load failure: mutations are rejected.
+    bookmarks_writable: bool,
+    /// Visible bookmark error to surface in chrome.
+    bookmarks_error: Option<String>,
+    /// Theme and performance preferences path.
+    preferences_path: PathBuf,
+    /// Shared preferences state (read by the `pulse-home` protocol handler).
+    preferences: Arc<RwLock<Preferences>>,
+    /// False after a preferences load failure: mutations are rejected.
+    preferences_writable: bool,
+    /// Standing preferences error surfaced in the Customize panel.
+    preferences_error: Option<String>,
+    /// Last time each tab was active, used to sleep idle background tabs.
+    last_active: HashMap<TabId, Instant>,
+    /// Loaded background tabs soft-suspended via `TrySuspend` (zero reload on resume).
+    suspended_tabs: HashSet<TabId>,
+    /// Bounded LIFO stack of recently closed allowed URLs for reopen-closed-tab.
+    closed_tabs: Vec<String>,
+    /// In-memory page titles per tab (never written to history or session).
+    tab_titles: HashMap<TabId, String>,
+    /// In-memory PNG favicon data URIs per tab.
+    tab_favicons: HashMap<TabId, String>,
+    /// Bounded cache of PNG favicon data URIs keyed by hostname for bookmark chips.
+    host_favicons: HashMap<String, String>,
+    /// Whether the browser window is currently in fullscreen mode (`F11` or HTML5 video).
+    is_fullscreen: bool,
+    /// Tabs currently loading a page.
+    loading_tabs: HashSet<TabId>,
+    /// Per-tab zoom scale factor (default `1.0`).
+    tab_zooms: HashMap<TabId, f64>,
+    /// Shared validated bookmark snapshot for the zero-JS start-page Speed Dial.
+    speed_dial_bookmarks: Arc<RwLock<Vec<Bookmark>>>,
+    /// Debug-only live-reload paths when `PULSE_DEV_UI=1` is set.
+    #[cfg(debug_assertions)]
+    dev_ui: Option<dev_ui::DevUiPaths>,
+    error: Option<String>,
+}
+
+/// Height of the trusted chrome webview in top layout. When the persistent
+/// bookmarks bar or a panel is open, native-clamped height is added under the
+/// toolbar so chrome never overlaps pages.
+fn chrome_height(height: u32, show_bookmarks_bar: bool, panel_mode: PanelMode) -> u32 {
+    let base = TOOLBAR_HEIGHT
+        + if show_bookmarks_bar {
+            BOOKMARKS_BAR_HEIGHT
+        } else {
+            0
+        };
+    let desired = match panel_mode {
+        PanelMode::Closed => 0,
+        PanelMode::Compact => COMPACT_PANEL_HEIGHT,
+        PanelMode::Open => PANEL_HEIGHT,
+    };
+    let panel_extra = desired.min(height.saturating_sub(base + MIN_PAGE_HEIGHT));
+    base + panel_extra
+}
+
+/// Height of each page webview below the chrome; never negative, at least 1.
+fn page_height(height: u32, show_bookmarks_bar: bool, panel_mode: PanelMode) -> u32 {
+    height
+        .saturating_sub(chrome_height(height, show_bookmarks_bar, panel_mode))
+        .max(1)
+}
+
+/// Width of the vertical sidebar chrome webview in sidebar layout.
+fn sidebar_width(width: u32, panel_mode: PanelMode) -> u32 {
+    let desired = match panel_mode {
+        PanelMode::Closed => SIDEBAR_WIDTH,
+        PanelMode::Compact | PanelMode::Open => SIDEBAR_PANEL_WIDTH,
+    };
+    let max_allowed = width.saturating_sub(MIN_PAGE_WIDTH);
+    if max_allowed >= 120 {
+        desired.min(max_allowed)
+    } else {
+        desired.min((width / 2).max(1)).max(1)
+    }
+}
+
+fn chrome_bounds(
+    width: u32,
+    height: u32,
+    layout: LayoutMode,
+    show_bookmarks_bar: bool,
+    panel_mode: PanelMode,
+) -> Rect {
+    match layout {
+        LayoutMode::Top => Rect {
+            position: LogicalPosition::new(0, 0).into(),
+            size: LogicalSize::new(
+                width.max(1),
+                chrome_height(height, show_bookmarks_bar, panel_mode),
+            )
+            .into(),
+        },
+        LayoutMode::Sidebar => Rect {
+            position: LogicalPosition::new(0, 0).into(),
+            size: LogicalSize::new(sidebar_width(width, panel_mode), height.max(1)).into(),
+        },
+    }
+}
+
+fn page_bounds(
+    width: u32,
+    height: u32,
+    layout: LayoutMode,
+    show_bookmarks_bar: bool,
+    panel_mode: PanelMode,
+) -> Rect {
+    match layout {
+        LayoutMode::Top => {
+            let y = chrome_height(height, show_bookmarks_bar, panel_mode);
+            Rect {
+                position: LogicalPosition::new(0, y).into(),
+                size: LogicalSize::new(
+                    width.max(1),
+                    page_height(height, show_bookmarks_bar, panel_mode),
+                )
+                .into(),
+            }
+        }
+        LayoutMode::Sidebar => {
+            let x = sidebar_width(width, panel_mode);
+            Rect {
+                position: LogicalPosition::new(x, 0).into(),
+                size: LogicalSize::new(width.saturating_sub(x).max(1), height.max(1)).into(),
+            }
+        }
+    }
+}
+
+/// Returns true when `url` belongs to the trusted chrome origin.
+///
+/// Windows maps custom protocols to `http://<name>.localhost`, while
+/// macOS/Linux keep `<name>://localhost`. Only exact canonical lowercase
+/// origins are accepted. Raw percent encoding, backslashes, userinfo, explicit
+/// ports (including defaults), query, fragment, non-ASCII and case variants are
+/// rejected. Path is checked separately by [`is_chrome_url`]. Wry's actual
+/// `pulse.localhost` request source remains `http://pulse.localhost/`.
+fn is_chrome_origin(value: &str) -> bool {
+    let raw = value;
+    if raw != raw.trim() || !raw.is_ascii() || raw != raw.to_ascii_lowercase() || raw.contains('\\')
+    {
+        return false;
+    }
+    // Reject `@`, `%`, and explicit port in raw authority before `Url::parse`
+    // can discard empty userinfo or normalize a default port away.
+    if raw_authority(raw).is_some_and(|authority| {
+        authority.contains('@') || authority.contains('%') || authority.contains(':')
+    }) {
+        return false;
+    }
+    let Ok(url) = Url::parse(raw) else {
+        return false;
+    };
+    if url.query().is_some() || url.fragment().is_some() {
+        return false;
+    }
+    is_chrome_origin_parts(&url)
+}
+
+fn is_chrome_origin_parts(url: &Url) -> bool {
+    if url.port().is_some() || !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    matches!(
+        (url.scheme(), url.host_str()),
+        ("pulse", Some("localhost")) | ("http", Some("pulse.localhost"))
+    )
+}
+
+/// The chrome webview may only (re)load its own root document.
+fn is_chrome_url(value: &str) -> bool {
+    let Ok(url) = Url::parse(value) else {
+        return false;
+    };
+    is_chrome_origin(value)
+        && matches!(url.path(), "/" | "/index.html")
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
+/// Raw authority before path/query/fragment; backslash is a separator for http(s).
+fn raw_authority(value: &str) -> Option<&str> {
+    let scheme_end = value.find(':')?;
+    let mut rest = &value[scheme_end + 1..];
+    while rest.starts_with('/') || rest.starts_with('\\') {
+        rest = &rest[1..];
+    }
+    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// Reject any raw userinfo, including empty `@`.
+fn has_raw_userinfo(value: &str) -> bool {
+    raw_authority(value).is_some_and(|authority| authority.contains('@'))
+}
+
+/// Basic scheme/userinfo gate. Reserved start-page namespaced URLs are handled
+/// by [`is_allowed_page_url`] before any parser normalization can hide a port.
+fn is_page_url(value: &str) -> bool {
+    !has_raw_userinfo(value)
+        && Url::parse(value)
+            .map(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.username().is_empty()
+                    && url.password().is_none()
+            })
+            .unwrap_or(false)
+}
+
+/// Reserved `pulse-home` namespace. Check raw first and `url::Url` normalized
+/// form after: percent-encoded/Unicode dots, backslashes, case, default ports,
+/// query/fragment/path cannot hide the reserved host. Unrelated external
+/// `pulse-home.*` domains are not reserved.
+fn is_reserved_start_namespace(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with("pulse-home:") {
+        return true;
+    }
+    // `pulse-home\localhost` is not `pulse-home.localhost`, but raw
+    // backslash variants are rejected for the reserved namespace.
+    if lower.contains("pulse-home\\localhost") {
+        return true;
+    }
+    let Ok(url) = Url::parse(value) else {
+        return false;
+    };
+    if url.scheme() == "pulse-home" {
+        return true;
+    }
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    matches!(
+        url.host_str(),
+        Some("pulse-home.localhost") | Some("pulse-home.localhost.")
+    )
+}
+
+/// Exact exception: the only reserved URL that may enter the tab model.
+fn is_start_page_url(value: &str) -> bool {
+    value == START_PAGE_URL
+}
+
+/// Plain ASCII host form the address resolver may turn into the exact home.
+/// Unicode/percent-encoded/backslash variants are deliberately not included.
+fn is_bare_start_host(value: &str) -> bool {
+    value.eq_ignore_ascii_case("pulse-home.localhost")
+}
+
+/// Guard after address resolution: a reserved normalized result is only valid
+/// when the user actually typed the exact URL or its plain bare host. Without
+/// this, `pulse-home。localhost` or `https://pulse-home.localhost:443/` would
+/// normalize into the trusted internal origin.
+fn is_allowed_resolved_start(raw: &str, resolved: &str) -> bool {
+    if !is_reserved_start_namespace(resolved) {
+        return true;
+    }
+    is_start_page_url(raw) || is_bare_start_host(raw)
+}
+
+/// Whether an `add` (new-tab) command may open `url`.
+///
+/// The empty command is an *internal* new-tab action: the browser itself
+/// chooses the exact compile-time `HOME`. It is the only path that may open
+/// `HOME` without a typed raw address, and it is pinned to that exact value so
+/// encoded hosts or port-spoofed variants cannot ride along. Every non-empty
+/// (user-typed) address keeps the full raw-to-resolved start guard.
+fn add_command_allowed(raw: &str, url: &str) -> bool {
+    if raw.is_empty() {
+        url == HOME
+    } else {
+        is_allowed_resolved_start(raw, url)
+    }
+}
+
+/// Gate for every URL that may enter the tab model: typed addresses, webview
+/// navigations and URLs restored from persistence. Exact raw `START_PAGE_URL`
+/// is the only reserved form accepted; raw normalization cannot smuggle it.
+fn is_allowed_page_url(value: &str) -> bool {
+    let raw = value;
+    if is_reserved_start_namespace(raw) {
+        return is_start_page_url(raw);
+    }
+    is_page_url(raw)
+}
+
+/// URLs eligible for user history or bookmarks. The local start page and any
+/// reserved lookalike are excluded; existing files are never rewritten here.
+fn is_recordable_page_url(value: &str) -> bool {
+    is_allowed_page_url(value) && !is_reserved_start_namespace(value)
+}
+
+/// Records a live tab's fail-closed notice. Late notices for closed tabs are
+/// dropped; TabIds are monotonic and never reused.
+fn mark_history_safety_disabled(tabs: &Tabs, disabled: &mut HashSet<TabId>, tab: TabId) -> bool {
+    if !tabs.contains(tab) {
+        return false;
+    }
+    disabled.insert(tab);
+    true
+}
+
+fn clear_history_safety_disabled(disabled: &mut HashSet<TabId>, tab: TabId) {
+    disabled.remove(&tab);
+}
+
+/// Queued completions for disabled tabs (or unknown/closed tabs) never record.
+fn history_completion_allowed(tabs: &Tabs, disabled: &HashSet<TabId>, tab: TabId) -> bool {
+    tabs.contains(tab) && !disabled.contains(&tab)
+}
+
+fn history_safety_warning(disabled: &HashSet<TabId>, active: TabId) -> bool {
+    disabled.contains(&active)
+}
+
+fn parse_tab_id(value: &str) -> Option<TabId> {
+    value.trim().parse::<u64>().ok().map(TabId::from_raw)
+}
+
+/// Parses a `bookmark.open`/`bookmark.remove` payload into a normalized
+/// http(s) URL without userinfo. Accepts a bare URL or `{"url":"..."}`.
+/// Rejects malformed JSON, oversized payloads, and unsafe schemes. Membership
+/// in the native bookmark list is checked by the caller.
+fn parse_bookmark_target(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.len() > MAX_BOOKMARK_TARGET_BYTES {
+        return None;
+    }
+    let candidate = if raw.starts_with('{') {
+        serde_json::from_str::<BookmarkTarget>(raw).ok()?.url
+    } else {
+        raw.to_string()
+    };
+    if candidate.len() > MAX_BOOKMARK_TARGET_BYTES {
+        return None;
+    }
+    validate_bookmark_url(&candidate)
+}
+
+/// Bookmark title: caller title if non-empty, else hostname fallback.
+fn bookmark_title(url: &str, title: &str) -> String {
+    let title = title.trim();
+    if !title.is_empty() {
+        return title.to_string();
+    }
+    Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_string))
+        .filter(|host| !host.is_empty())
+        .unwrap_or_else(|| url.to_string())
+}
+
+/// Loads bookmarks. `NotFound` => empty + writable. Any other error preserves
+/// the file, disables writes, surfaces a visible error. No initial save.
+fn push_closed_tab(stack: &mut Vec<String>, url: &str) {
+    if !is_allowed_page_url(url) {
+        return;
+    }
+    if stack.len() >= MAX_CLOSED_TABS {
+        stack.remove(0);
+    }
+    stack.push(url.to_string());
+}
+
+fn pop_closed_tab(stack: &mut Vec<String>) -> Option<String> {
+    stack.pop()
+}
+
+fn sanitize_tab_title(raw: &str) -> String {
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.chars().take(120).collect()
+}
+
+fn clamp_zoom(current: f64, delta: f64) -> f64 {
+    let next = (current + delta).clamp(MIN_ZOOM, MAX_ZOOM);
+    (next * 10.0).round() / 10.0
+}
+
+fn sanitize_download_filename(path: &Path) -> String {
+    let raw = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("download.bin");
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "download.bin".to_string()
+    } else {
+        trimmed.chars().take(120).collect()
+    }
+}
+
+fn unique_download_path(dir: &Path, filename: &str) -> PathBuf {
+    let candidate = dir.join(filename);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(filename);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(filename);
+    let ext = path.extension().and_then(|e| e.to_str());
+    for i in 1..1000u32 {
+        let name = match ext {
+            Some(ext) if !ext.is_empty() => format!("{stem} ({i}).{ext}"),
+            _ => format!("{stem} ({i})"),
+        };
+        let next = dir.join(name);
+        if !next.exists() {
+            return next;
+        }
+    }
+    candidate
+}
+
+fn resolve_downloads_dir(fallback: &Path) -> PathBuf {
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        return PathBuf::from(profile).join("Downloads");
+    }
+    fallback.to_path_buf()
+}
+
+fn load_startup_site_permissions(path: &Path) -> (SitePermissions, bool, Option<String>) {
+    match SitePermissions::load(path) {
+        Ok(perms) => (perms, true, None),
+        Err(SitePermissionsError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            (SitePermissions::new(), true, None)
+        }
+        Err(error) => {
+            eprintln!("Could not load site permissions; disabling changes: {error}");
+            (
+                SitePermissions::new(),
+                false,
+                Some(format!("Site permissions disabled: {error}")),
+            )
+        }
+    }
+}
+
+fn load_startup_preferences(path: &Path) -> (Preferences, bool, Option<String>) {
+    match Preferences::load(path) {
+        Ok(prefs) => (prefs, true, None),
+        Err(PreferencesError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            (Preferences::default(), true, None)
+        }
+        Err(error) => {
+            eprintln!("Could not load preferences; disabling preference changes: {error}");
+            (
+                Preferences::default(),
+                false,
+                Some(format!("Preferences disabled: {error}")),
+            )
+        }
+    }
+}
+
+fn load_startup_bookmarks(path: &Path) -> (Bookmarks, bool, Option<String>) {
+    match Bookmarks::load(path) {
+        Ok(bookmarks) => (bookmarks, true, None),
+        Err(BookmarkError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            (Bookmarks::new(), true, None)
+        }
+        Err(error) => {
+            eprintln!("Could not load bookmarks; disabling bookmark changes: {error}");
+            (
+                Bookmarks::new(),
+                false,
+                Some(format!("Bookmarks disabled: {error}")),
+            )
+        }
+    }
+}
+
+/// Builds the tab model from persisted URLs.
+///
+/// Every entry passes through [`is_page_url`], so a restored session cannot
+/// reintroduce userinfo or a non-`http(s)` scheme. Falls back to [`HOME`] when
+/// nothing safe remains. The first safe URL becomes active; callers may select
+/// another tab afterwards.
+fn tabs_from_restored(urls: impl IntoIterator<Item = String>) -> Tabs {
+    let mut safe = urls.into_iter().filter(|url| is_allowed_page_url(url));
+    let first = safe.next().unwrap_or_else(|| HOME.to_string());
+    let mut tabs = Tabs::new(first);
+    for url in safe {
+        let _ = tabs.add(url);
+    }
+    tabs
+}
+
+/// Applies a navigation event that carries a tab id.
+///
+/// Unknown ids are ignored, so an event that arrives after its tab was closed
+/// can never be applied to a different tab. Tab ids are monotonic and never
+/// reused, which makes this check sufficient.
+fn apply_navigation(tabs: &mut Tabs, tab: TabId, url: &str) -> NavigationUpdate {
+    if !is_allowed_page_url(url) {
+        return NavigationUpdate::Ignored;
+    }
+    let Some(current) = tabs.get(tab) else {
+        return NavigationUpdate::Ignored;
+    };
+    if current.url() == url {
+        return NavigationUpdate::Ignored;
+    }
+    if !tabs.set_url(tab, url) {
+        return NavigationUpdate::Ignored;
+    }
+    if tabs.active_id() == tab {
+        NavigationUpdate::Active
+    } else {
+        NavigationUpdate::Background
+    }
+}
+
+/// Returns true when a timed-out permission check should fail closed.
+fn permission_check_failed(permissions_ready: bool, has_error: bool) -> bool {
+    !permissions_ready && !has_error
+}
+
+/// Loads history. `NotFound`=>empty + writable. Any other error preserves
+/// file + disables history writes + visible error. No initial save. Default
+/// opt-in is separate (`history_enabled=false`, generation=0).
+fn load_startup_history(path: &Path) -> (History, bool, Option<String>) {
+    match History::load(path) {
+        Ok(history) => (history, true, None),
+        Err(HistoryError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            (History::new(), true, None)
+        }
+        Err(error) => {
+            eprintln!("Could not load history; disabling history changes: {error}");
+            (
+                History::new(),
+                false,
+                Some(format!("History disabled: {error}")),
+            )
+        }
+    }
+}
+
+fn now_unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+impl App {
+    /// Builds a page webview bound to `id`. It has no IPC handler: remote
+    /// pages can never reach native commands. Navigation is restricted to
+    /// `http`/`https` before the request is allowed.
+    fn create_page(&mut self, id: TabId, url: &str, visible: bool) -> Result<WebView, String> {
+        let window = self
+            .window
+            .as_ref()
+            .ok_or("window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let proxy = self.proxy.clone();
+        let navigation_proxy = proxy.clone();
+        let safety_proxy = proxy.clone();
+        let title_proxy = proxy.clone();
+        let load_proxy = proxy.clone();
+        let new_win_proxy = proxy.clone();
+        let dl_start_proxy = proxy.clone();
+        let dl_done_proxy = proxy.clone();
+        let perm_proxy = proxy.clone();
+        #[cfg(windows)]
+        let shield_proxy = proxy.clone();
+        #[cfg(windows)]
+        let accel_proxy = proxy.clone();
+        #[cfg(windows)]
+        let audio_proxy = proxy.clone();
+        #[cfg(windows)]
+        let favicon_proxy = proxy.clone();
+        #[cfg(windows)]
+        let fullscreen_proxy = proxy.clone();
+        let allow_new_tab_links = Arc::clone(&self.allow_new_tab_links_flag);
+        let allow_downloads = Arc::clone(&self.allow_downloads_flag);
+        let downloads_fallback = self.downloads_fallback_dir.clone();
+        let next_dl_id = Arc::clone(&self.next_download_id);
+        let last_dl_id: Arc<std::sync::Mutex<Option<u64>>> = Arc::new(std::sync::Mutex::new(None));
+        let last_dl_id_done = Arc::clone(&last_dl_id);
+        let is_private = self.private_tabs.contains(&id);
+        let tab_url_cell = Arc::new(RwLock::new(url.to_string()));
+        let tab_url_for_perm = Arc::clone(&tab_url_cell);
+        let tab_url_for_nav = Arc::clone(&tab_url_cell);
+        let site_perms_for_handler = Arc::clone(&self.site_permissions);
+        // Build on a blank page: never start remote navigation before both
+        // WebView2 observers are installed.
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_incognito(is_private)
+            .with_devtools(true)
+            .with_url("about:blank")
+            .with_bounds(page_bounds(
+                size.width,
+                size.height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+            ))
+            .with_visible(visible)
+            // Downloads stay fail-closed (false) unless user opts in via Customize.
+            .with_download_started_handler(move |url, suggested_path| {
+                if !allow_downloads.load(Ordering::Relaxed) || !is_page_url(&url) {
+                    let _ = dl_start_proxy.send_event(BrowserEvent::DownloadBlocked);
+                    return false;
+                }
+                let dir = resolve_downloads_dir(&downloads_fallback);
+                let _ = std::fs::create_dir_all(&dir);
+                let filename = sanitize_download_filename(suggested_path);
+                let target = unique_download_path(&dir, &filename);
+                let final_name = target
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&filename)
+                    .to_string();
+                let final_path = target.to_string_lossy().to_string();
+                let dl_id = next_dl_id.fetch_add(1, Ordering::Relaxed);
+                if let Ok(mut slot) = last_dl_id.lock() {
+                    *slot = Some(dl_id);
+                }
+                *suggested_path = target;
+                let _ = dl_start_proxy.send_event(BrowserEvent::DownloadStarted {
+                    id: dl_id,
+                    filename: final_name,
+                    path: final_path,
+                });
+                true
+            })
+            .with_download_completed_handler(move |_url, path, success| {
+                let id = last_dl_id_done.lock().ok().and_then(|mut s| s.take());
+                let filename = path
+                    .as_deref()
+                    .map(sanitize_download_filename)
+                    .unwrap_or_else(|| "file".to_string());
+                let _ = dl_done_proxy.send_event(BrowserEvent::DownloadFinished {
+                    id,
+                    filename,
+                    success,
+                });
+            })
+            .with_permission_handler(move |kind| {
+                let perm = match kind {
+                    PermissionKind::Microphone => SitePermission::Microphone,
+                    PermissionKind::Camera => SitePermission::Camera,
+                    PermissionKind::Geolocation => SitePermission::Geolocation,
+                    PermissionKind::Notifications => SitePermission::Notifications,
+                    _ => return PermissionResponse::Deny,
+                };
+                let current_url = tab_url_for_perm
+                    .read()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let Some(origin) = normalize_origin(&current_url) else {
+                    return PermissionResponse::Deny;
+                };
+                let allowed = site_perms_for_handler
+                    .read()
+                    .is_ok_and(|sp| sp.is_allowed(&origin, perm));
+                if allowed {
+                    PermissionResponse::Allow
+                } else {
+                    let _ = perm_proxy.send_event(BrowserEvent::PermissionDenied {
+                        tab: id,
+                        origin,
+                        kind: perm,
+                    });
+                    PermissionResponse::Deny
+                }
+            })
+            // Popups never open unmanaged windows; opt-in converts safe URLs to tabs.
+            .with_new_window_req_handler(move |url, _features| {
+                if allow_new_tab_links.load(Ordering::Relaxed) && is_allowed_page_url(&url) {
+                    let _ = new_win_proxy.send_event(BrowserEvent::NewTabRequested(url));
+                } else {
+                    let _ = new_win_proxy.send_event(BrowserEvent::PopupBlocked);
+                }
+                NewWindowResponse::Deny
+            })
+            .with_document_title_changed_handler(move |title| {
+                let _ = title_proxy.send_event(BrowserEvent::TitleChanged { tab: id, title });
+            })
+            .with_on_page_load_handler(move |event, _url| {
+                let loading = matches!(event, PageLoadEvent::Started);
+                let _ = load_proxy.send_event(BrowserEvent::PageLoadChanged { tab: id, loading });
+            })
+            .with_navigation_handler(move |url| {
+                // `about:blank` is only for the initial blank document. The
+                // exact start page is an explicit exception to the reserved
+                // `pulse-home` namespace; all lookalikes are rejected.
+                let page_url = is_allowed_page_url(&url);
+                if !page_url && url != "about:blank" {
+                    return false;
+                }
+                if page_url {
+                    if let Ok(mut guard) = tab_url_for_nav.write() {
+                        *guard = url.clone();
+                    }
+                    let _ = proxy.send_event(BrowserEvent::Navigated { tab: id, url });
+                }
+                true
+            });
+        // `use_https` selects the custom-protocol filter prefix; it is not a
+        // WebView2 environment option, so the shared WebContext stays valid.
+        #[cfg(windows)]
+        let builder = builder.with_https_scheme(true);
+        let prefs = Arc::clone(&self.preferences);
+        let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
+        #[cfg(debug_assertions)]
+        let dev_ui = self.dev_ui.clone();
+        let page = builder
+            .with_custom_protocol("pulse-home".into(), move |_id, request| {
+                let theme_css = prefs.read().map(|p| p.start_page_css()).unwrap_or_default();
+                let dial_html = speed_dial
+                    .read()
+                    .map(|list| start_page::render_speed_dial_html(&list))
+                    .unwrap_or_default();
+                #[cfg(debug_assertions)]
+                if let Some(ref paths) = dev_ui {
+                    let bytes =
+                        dev_ui::read_asset_bytes(&paths.start, include_bytes!("start.html"));
+                    return start_page::build_start_page_response(
+                        &bytes,
+                        &theme_css,
+                        &dial_html,
+                        request.method().as_str(),
+                        &request.uri().to_string(),
+                        request.body().as_slice(),
+                    );
+                }
+                start_page::build_start_page_response(
+                    include_bytes!("start.html"),
+                    &theme_css,
+                    &dial_html,
+                    request.method().as_str(),
+                    &request.uri().to_string(),
+                    request.body().as_slice(),
+                )
+            })
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+
+        // `navigation` checks permission-gated startup separately. Install
+        // BEFORE `load_url`. `IsSuccess`+`NavigationStarting`, not `Navigated`.
+        // `navigation::` emits no `Source`. History checks again in `user_event`.
+        #[cfg(windows)]
+        let subscription = match navigation::attach_with_generation_and_safety_handler(
+            &page,
+            id,
+            Arc::clone(&self.history_generation),
+            {
+                let proxy = navigation_proxy;
+                move |event| {
+                    let _ = proxy.send_event(BrowserEvent::NavigationCompleted(event));
+                }
+            },
+            move |event| {
+                let _ = safety_proxy.send_event(BrowserEvent::NavigationSafetyDisabled(event));
+            },
+        ) {
+            Ok(subscription) => subscription,
+            Err(error) => return Err(format!("Could not attach navigation observers: {error}")),
+        };
+
+        #[cfg(windows)]
+        let shield_sub = match shield_webview::attach(
+            &page,
+            Arc::clone(&self.shield_engine),
+            Arc::clone(&self.shield_enabled_flag),
+            Arc::clone(&tab_url_cell),
+            move || {
+                let _ = shield_proxy.send_event(BrowserEvent::ShieldBlocked { tab: id });
+            },
+        ) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach Pulse Shield: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let accel_sub = match accelerators::attach(&page, move |action| {
+            let _ = accel_proxy.send_event(BrowserEvent::Accelerator(action));
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach global accelerators: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let audio_sub = match audio_webview::attach(&page, move |playing| {
+            let _ = audio_proxy.send_event(BrowserEvent::AudioPlayingChanged { tab: id, playing });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach audio state observer: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let favicon_sub = match favicon_webview::attach(&page, move |data_uri| {
+            let _ = favicon_proxy.send_event(BrowserEvent::FaviconChanged { tab: id, data_uri });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach favicon observer: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let fullscreen_sub = match fullscreen_webview::attach(&page, move |fullscreen| {
+            let _ = fullscreen_proxy.send_event(BrowserEvent::FullscreenChanged {
+                tab: id,
+                fullscreen,
+            });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach fullscreen observer: {error}");
+                None
+            }
+        };
+
+        if let Err(error) = page.load_url(url) {
+            // Unregister before dropping `page`; no partial subscription/tab.
+            #[cfg(windows)]
+            drop(fullscreen_sub);
+            #[cfg(windows)]
+            drop(favicon_sub);
+            #[cfg(windows)]
+            drop(audio_sub);
+            #[cfg(windows)]
+            drop(accel_sub);
+            #[cfg(windows)]
+            drop(shield_sub);
+            #[cfg(windows)]
+            drop(subscription);
+            return Err(format!("Could not load initial URL: {error}"));
+        }
+
+        if let Some(&zoom) = self.tab_zooms.get(&id)
+            && (zoom - 1.0).abs() > f64::EPSILON
+        {
+            let _ = page.zoom(zoom);
+        }
+        #[cfg(windows)]
+        if self.muted_tabs.contains(&id) {
+            let _ = audio_webview::set_muted(&page, true);
+        }
+
+        self.tab_current_urls.insert(id, tab_url_cell);
+        #[cfg(windows)]
+        if let Some(sub) = fullscreen_sub {
+            self.fullscreen_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = favicon_sub {
+            self.favicon_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = audio_sub {
+            self.audio_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = accel_sub {
+            self.accelerator_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = shield_sub {
+            self.shield_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        self.navigation_subscriptions.insert(id, subscription);
+        Ok(page)
+    }
+
+    /// Shows exactly the active tab and hides the rest.
+    fn sync_visibility(&self) {
+        let active = self.tabs.active_id();
+        for (id, page) in &self.pages {
+            let _ = page.set_visible(*id == active);
+        }
+    }
+
+    fn current_layout(&self) -> LayoutMode {
+        self.preferences
+            .read()
+            .map(|p| p.layout)
+            .unwrap_or(LayoutMode::Top)
+    }
+
+    fn current_show_bookmarks_bar(&self) -> bool {
+        self.preferences.read().is_ok_and(|p| p.show_bookmarks_bar)
+    }
+
+    fn set_fullscreen(&mut self, fullscreen: bool) {
+        if self.is_fullscreen == fullscreen {
+            return;
+        }
+        self.is_fullscreen = fullscreen;
+        if let Some(window) = &self.window {
+            window.set_fullscreen(if fullscreen {
+                Some(Fullscreen::Borderless(None))
+            } else {
+                None
+            });
+        }
+        self.relayout();
+    }
+
+    /// Recomputes native bounds for the chrome webview and *every* page
+    /// webview (active or hidden) so none is clipped or overlaps when the
+    /// panel mode/layout/fullscreen changes or the window resizes.
+    fn relayout(&self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let (width, height) = (size.width, size.height);
+        if self.is_fullscreen {
+            if let Some(chrome) = &self.chrome {
+                let _ = chrome.set_visible(false);
+            }
+            let full = Rect {
+                position: LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(width.max(1), height.max(1)).into(),
+            };
+            for page_view in self.pages.values() {
+                let _ = page_view.set_bounds(full);
+            }
+            return;
+        }
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        if let Some(chrome) = &self.chrome {
+            let _ = chrome.set_visible(true);
+            let _ = chrome.set_bounds(chrome_bounds(
+                width,
+                height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+            ));
+        }
+        let page = page_bounds(width, height, layout, show_bookmarks_bar, self.panel_mode);
+        for page_view in self.pages.values() {
+            let _ = page_view.set_bounds(page);
+        }
+    }
+
+    /// Sets the expandable panel mode. Closed set of values; no arbitrary sizes.
+    fn set_panel_mode(&mut self, mode: PanelMode) {
+        if self.panel_mode == mode {
+            return;
+        }
+        self.panel_mode = mode;
+        self.relayout();
+    }
+
+    /// Adds the active page URL. Clones the store, validates, saves the clone,
+    /// and only commits in-memory state after a successful `save`.
+    fn add_bookmark(&mut self) {
+        if !self.bookmarks_writable {
+            self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+            return;
+        }
+        let url = self.tabs.active_url().to_string();
+        if !is_recordable_page_url(&url) {
+            self.set_bookmarks_status("Cannot bookmark this page");
+            return;
+        }
+        let Some(normalized) = validate_bookmark_url(&url) else {
+            self.set_bookmarks_status("Cannot bookmark an invalid URL");
+            return;
+        };
+        if !is_recordable_page_url(&normalized) {
+            self.set_bookmarks_status("Cannot bookmark this page");
+            return;
+        }
+        let title = bookmark_title(&normalized, "");
+        let mut next = self.bookmarks.clone();
+        match next.try_add(&normalized, &title) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.set_bookmarks_status("Already bookmarked");
+                return;
+            }
+            Err(error) => {
+                self.set_bookmarks_status(&format!("Cannot add bookmark: {error}"));
+                return;
+            }
+        }
+        if let Err(error) = next.save(&self.bookmarks_path) {
+            eprintln!("Could not save bookmark: {error}");
+            self.set_bookmarks_status(&format!("Bookmark not saved: {error}"));
+            return; // memory unchanged; original file preserved by `save`
+        }
+        self.bookmarks = next;
+        self.bookmarks_error = None;
+        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
+            *dial = self.bookmarks.bookmarks.clone();
+        }
+        self.push_bookmarks();
+        self.reload_start_pages();
+        self.set_bookmarks_status("Bookmark added");
+    }
+
+    /// Removes a bookmark by normalized URL; membership validated. Clones,
+    /// saves clone, commits only after success. `value` URL/JSON is guarded.
+    fn remove_bookmark(&mut self, value: &str) {
+        if !self.bookmarks_writable {
+            self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+            return;
+        }
+        let Some(url) = parse_bookmark_target(value) else {
+            self.set_bookmarks_status("Cannot remove an invalid bookmark");
+            return;
+        };
+        if !self.bookmarks.contains_url(&url) {
+            self.set_bookmarks_status("Bookmark not found");
+            return;
+        }
+        let mut next = self.bookmarks.clone();
+        if !next.remove(&url) {
+            self.set_bookmarks_status("Bookmark not found");
+            return;
+        }
+        if let Err(error) = next.save(&self.bookmarks_path) {
+            eprintln!("Could not save bookmarks: {error}");
+            self.set_bookmarks_status(&format!("Bookmark not removed: {error}"));
+            return;
+        }
+        self.bookmarks = next;
+        self.bookmarks_error = None;
+        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
+            *dial = self.bookmarks.bookmarks.clone();
+        }
+        self.push_bookmarks();
+        self.reload_start_pages();
+        self.set_bookmarks_status("Bookmark removed");
+    }
+
+    /// Opens a bookmarked URL in the current tab. Membership + safe scheme
+    /// validated; staleness/unknown URLs are no-ops with visible error.
+    fn open_bookmark(&mut self, value: &str) {
+        let Some(url) = parse_bookmark_target(value) else {
+            self.set_bookmarks_status("Cannot open an invalid bookmark");
+            return;
+        };
+        if !self.bookmarks.contains_url(&url) {
+            self.set_bookmarks_status("Bookmark not found");
+            return;
+        }
+        self.navigate(&url); // is_page_url + resolve_address re-checked
+        self.push_bookmarks();
+    }
+
+    fn push_tabs(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let active = self.tabs.active_id();
+        let states: Vec<TabState<'_>> = self
+            .tabs
+            .iter()
+            .map(|tab| TabState {
+                id: tab.id().get(),
+                url: tab.url(),
+                title: self
+                    .tab_titles
+                    .get(&tab.id())
+                    .map(String::as_str)
+                    .unwrap_or(""),
+                active: tab.id() == active,
+                sleeping: !self.pages.contains_key(&tab.id())
+                    || self.suspended_tabs.contains(&tab.id()),
+                loading: self.loading_tabs.contains(&tab.id()),
+                pinned: self.pinned_tabs.contains(&tab.id()),
+                private: self.private_tabs.contains(&tab.id()),
+                audible: self.audible_tabs.contains(&tab.id()),
+                muted: self.muted_tabs.contains(&tab.id()),
+                favicon: self
+                    .tab_favicons
+                    .get(&tab.id())
+                    .map(String::as_str)
+                    .unwrap_or(""),
+            })
+            .collect();
+        let Ok(json) = serde_json::to_string(&states) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setTabs?.({json})"));
+    }
+
+    fn push_address(&self, force: bool) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let Ok(url) = serde_json::to_string(self.tabs.active_url()) else {
+            return;
+        };
+        let force = if force { "true" } else { "false" };
+        let _ = chrome.evaluate_script(&format!("window.setAddress?.({url}, {force})"));
+    }
+
+    fn push_preferences(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let Ok(prefs) = self.preferences.read() else {
+            return;
+        };
+        let state = PreferencesState {
+            preset: prefs.preset.id(),
+            accent_override: prefs.accent_override.as_deref(),
+            density: prefs.density.id(),
+            layout: prefs.layout.id(),
+            glow: prefs.glow,
+            sleep_after_secs: prefs.sleep_after_secs,
+            search_engine: prefs.search_engine.id(),
+            shield_enabled: prefs.shield_enabled,
+            shield_rules: self
+                .shield_engine
+                .read()
+                .map(|e| e.rule_count())
+                .unwrap_or(0),
+            sounds: prefs.sounds,
+            allow_new_tab_links: prefs.allow_new_tab_links,
+            allow_downloads: prefs.allow_downloads,
+            tracking_prevention: prefs.tracking_prevention.id(),
+            https_first: prefs.https_first,
+            clear_cookies_on_exit: prefs.clear_cookies_on_exit,
+            show_bookmarks_bar: prefs.show_bookmarks_bar,
+            importers: self.detected_importers.clone(),
+            palette: prefs.palette(),
+            writable: self.preferences_writable,
+            error: self.preferences_error.as_deref().unwrap_or(""),
+        };
+        let Ok(json) = serde_json::to_string(&state) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setPreferences?.({json})"));
+    }
+
+    fn push_performance(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let total_tabs = self.tabs.len();
+        let unloaded = total_tabs.saturating_sub(self.pages.len());
+        let sleeping_tabs = (unloaded + self.suspended_tabs.len()).min(total_tabs);
+        let loaded_tabs = total_tabs.saturating_sub(sleeping_tabs);
+        let state = PerformanceState {
+            total_tabs,
+            loaded_tabs,
+            sleeping_tabs,
+        };
+        let Ok(json) = serde_json::to_string(&state) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setPerformance?.({json})"));
+    }
+
+    fn reload_start_pages(&self) {
+        for (id, page) in &self.pages {
+            if self
+                .tabs
+                .get(*id)
+                .is_some_and(|tab| tab.url() == START_PAGE_URL)
+                && let Err(error) = page.reload()
+            {
+                eprintln!("Start page theme reload failed: {error}");
+            }
+        }
+    }
+
+    fn update_preferences<F>(&mut self, mutate: F, reload_home: bool)
+    where
+        F: FnOnce(&mut Preferences),
+    {
+        if !self.preferences_writable {
+            self.set_status("Preferences are disabled; file was not changed");
+            return;
+        }
+        let mut next = match self.preferences.read() {
+            Ok(guard) => guard.clone(),
+            Err(_) => return,
+        };
+        mutate(&mut next);
+        if let Err(error) = next.save(&self.preferences_path) {
+            eprintln!("Could not save preferences: {error}");
+            self.set_status(&format!("Preferences not saved: {error}"));
+            return;
+        }
+        if let Ok(mut guard) = self.preferences.write() {
+            *guard = next;
+        }
+        self.preferences_error = None;
+        self.push_preferences();
+        if reload_home {
+            self.reload_start_pages();
+        }
+    }
+
+    /// Non-destructively freezes background tabs using WebView2 `TrySuspend`
+    /// so switching back resumes instantly without reloading the page. Pinned
+    /// and audible tabs are never suspended.
+    fn sleep_tabs(&mut self, ids: &[TabId]) -> usize {
+        let active = self.tabs.active_id();
+        let mut slept = 0usize;
+        for id in ids {
+            let tab = *id;
+            if tab == active
+                || self.pinned_tabs.contains(&tab)
+                || self.audible_tabs.contains(&tab)
+                || self.suspended_tabs.contains(&tab)
+            {
+                continue;
+            }
+            let Some(page) = self.pages.get(&tab) else {
+                continue;
+            };
+            #[cfg(windows)]
+            {
+                let proxy = self.proxy.clone();
+                if let Err(error) = privacy_webview::try_suspend(page, move |ok| {
+                    let _ = proxy.send_event(BrowserEvent::TabSuspended { tab, ok });
+                }) {
+                    eprintln!("Could not suspend tab {tab:?}: {error}");
+                    continue;
+                }
+                self.suspended_tabs.insert(tab);
+                slept += 1;
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = page;
+            }
+        }
+        if slept > 0 {
+            self.push_tabs();
+            self.push_performance();
+        }
+        slept
+    }
+
+    fn push_nav_state(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let (can_back, can_forward) = self
+            .pages
+            .get(&self.tabs.active_id())
+            .map(|page| {
+                (
+                    page.can_go_back().unwrap_or(false),
+                    page.can_go_forward().unwrap_or(false),
+                )
+            })
+            .unwrap_or((false, false));
+        let Ok(json) = serde_json::to_string(&NavState {
+            can_back,
+            can_forward,
+        }) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setNavState?.({json})"));
+    }
+
+    fn sync_window_title(&self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        let active = self.tabs.active_id();
+        let active_url = self.tabs.active_url();
+        let page_title = self
+            .tab_titles
+            .get(&active)
+            .map(String::as_str)
+            .unwrap_or("");
+        if active_url == START_PAGE_URL || page_title.is_empty() {
+            window.set_title("Pulse Browser — Preview");
+        } else {
+            window.set_title(&format!("{page_title} — Pulse Browser"));
+        }
+    }
+
+    fn push_loading(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let loading = self.loading_tabs.contains(&self.tabs.active_id());
+        let _ = chrome.evaluate_script(&format!("window.setLoading?.({loading})"));
+    }
+
+    fn push_zoom(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let zoom = self
+            .tab_zooms
+            .get(&self.tabs.active_id())
+            .copied()
+            .unwrap_or(1.0);
+        let percent = (zoom * 100.0).round() as u32;
+        let _ = chrome.evaluate_script(&format!("window.setZoom?.({percent})"));
+    }
+
+    fn set_active_zoom(&mut self, next_zoom: f64) {
+        let active = self.tabs.active_id();
+        let clamped = clamp_zoom(next_zoom, 0.0);
+        if (clamped - 1.0).abs() <= f64::EPSILON {
+            self.tab_zooms.remove(&active);
+        } else {
+            self.tab_zooms.insert(active, clamped);
+        }
+        if let Some(page) = self.pages.get(&active)
+            && let Err(error) = page.zoom(clamped)
+        {
+            eprintln!("Zoom failed: {error}");
+        }
+        self.push_zoom();
+    }
+
+    fn push_shield(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let state = ShieldState {
+            enabled: self.shield_enabled_flag.load(Ordering::Relaxed),
+            tab_blocked: self
+                .shield_blocked_counts
+                .get(&self.tabs.active_id())
+                .copied()
+                .unwrap_or(0),
+            total_blocked: self.shield_total_blocked,
+            rules: self
+                .shield_engine
+                .read()
+                .map(|e| e.rule_count())
+                .unwrap_or(0),
+        };
+        let Ok(json) = serde_json::to_string(&state) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setShield?.({json})"));
+    }
+
+    fn push_site_permissions(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let origin = normalize_origin(self.tabs.active_url()).unwrap_or_default();
+        let grants = if origin.is_empty() {
+            Vec::new()
+        } else {
+            self.site_permissions
+                .read()
+                .map(|sp| sp.grants_for_origin(&origin))
+                .unwrap_or_default()
+        };
+        let state = SitePermissionsState {
+            origin,
+            grants,
+            writable: self.site_permissions_writable,
+            error: self.site_permissions_error.clone().unwrap_or_default(),
+        };
+        let Ok(json) = serde_json::to_string(&state) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setSitePermissions?.({json})"));
+    }
+
+    fn push_downloads(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let Ok(json) = serde_json::to_string(&self.downloads) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setDownloads?.({json})"));
+    }
+
+    fn push_find_counts(&self, active: i32, total: i32) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!(
+            "window.setFindCounts?.({{\"active\":{active},\"total\":{total}}})"
+        ));
+    }
+
+    fn open_private_tab(&mut self) -> Result<(), String> {
+        if self.tabs.len() >= session::MAX_TABS {
+            return Err("tab limit reached".to_string());
+        }
+        let previous_active = self.tabs.active_id();
+        let id = self.tabs.add(HOME);
+        self.private_tabs.insert(id);
+        let page = match self.create_page(id, HOME, false) {
+            Ok(page) => page,
+            Err(error) => {
+                self.private_tabs.remove(&id);
+                let _ = self.tabs.close(id);
+                return Err(error);
+            }
+        };
+        if !self.tabs.select(id) {
+            #[cfg(windows)]
+            self.audio_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.accelerator_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.shield_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.navigation_subscriptions.remove(&id);
+            self.tab_current_urls.remove(&id);
+            self.private_tabs.remove(&id);
+            let _ = self.tabs.close(id);
+            return Err("private tab could not be activated".to_string());
+        }
+        let now = Instant::now();
+        self.last_active.insert(previous_active, now);
+        self.last_active.insert(id, now);
+        self.pages.insert(id, page);
+        self.sync_visibility();
+        self.push_ui(true);
+        Ok(())
+    }
+
+    fn push_bookmarked_only(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let bookmarked = self.bookmarks.contains_url(self.tabs.active_url());
+        let _ = chrome.evaluate_script(&format!("window.setBookmarked?.({bookmarked})"));
+    }
+
+    fn push_navigation_ui(&self) {
+        self.push_tabs();
+        self.push_address(false);
+        self.push_nav_state();
+        self.push_bookmarked_only();
+        self.push_site_permissions();
+        self.sync_window_title();
+    }
+
+    fn push_window_state(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let maximized = self
+            .window
+            .as_ref()
+            .is_some_and(|window| window.is_maximized());
+        let _ = chrome.evaluate_script(&format!("window.setWindowMaximized?.({maximized})"));
+    }
+
+    fn focus_active_page(&self) {
+        if let Some(page) = self.pages.get(&self.tabs.active_id()) {
+            let _ = page.focus();
+        }
+    }
+
+    fn push_ui(&self, force_address: bool) {
+        self.push_tabs();
+        self.push_address(force_address);
+        self.push_nav_state();
+        self.push_loading();
+        self.push_zoom();
+        self.push_shield();
+        self.push_site_permissions();
+        self.push_downloads();
+        self.push_bookmarks();
+        self.push_history();
+        self.push_preferences();
+        self.push_performance();
+        self.push_window_state();
+        self.sync_window_title();
+    }
+
+    /// Serializes the native bookmark list to the trusted chrome webview.
+    /// `window.setBookmarks` renders with safe DOM; `setBookmarked` reflects
+    /// whether the active page URL is already bookmarked.
+    fn push_bookmarks(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let views: Vec<BookmarkView<'_>> = self
+            .bookmarks
+            .iter()
+            .map(|bm| {
+                let host = Url::parse(&bm.url)
+                    .ok()
+                    .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+                    .unwrap_or_default();
+                let favicon = self
+                    .host_favicons
+                    .get(&host)
+                    .map(String::as_str)
+                    .unwrap_or("");
+                BookmarkView {
+                    url: &bm.url,
+                    title: &bm.title,
+                    folder: bm.folder.as_deref(),
+                    favicon,
+                }
+            })
+            .collect();
+        let Ok(json) = serde_json::to_string(&views) else {
+            self.set_status("Bookmarks could not be rendered");
+            return;
+        };
+        // Safe text DOM in chrome. `?`. bookmark rendering is best-effort.
+        let bookmarked = self.bookmarks.contains_url(self.tabs.active_url());
+        let error = serde_json::to_string(self.bookmarks_error.as_deref().unwrap_or(""))
+            .unwrap_or_else(|_| "\"Bookmarks error\"".to_string());
+        if let Err(render_error) = chrome.evaluate_script(&format!(
+            "window.setBookmarks?.({json}); window.setBookmarked?.({bookmarked}); window.setBookmarksWritable?.({}); window.setBookmarksError?.({error});",
+            self.bookmarks_writable
+        )) {
+            eprintln!("Could not update bookmarks UI: {render_error}");
+            self.set_status("Bookmarks could not be updated");
+        }
+    }
+
+    /// Shows a transient bookmark status/error. Standing load error is shown
+    /// persistently via `window.setBookmarksError`.
+    fn set_bookmarks_status(&self, message: &str) {
+        self.set_status(message);
+    }
+
+    /// Safe DOM in chrome. `window.setHistory(array)`. No innerHTML.
+    fn push_history(&self) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let entries = self.history.iter().collect::<Vec<_>>();
+        let Ok(json) = serde_json::to_string(&entries) else {
+            self.set_status("History could not be rendered");
+            return;
+        };
+        let error = serde_json::to_string(self.history_error.as_deref().unwrap_or(""))
+            .unwrap_or_else(|_| "\"History error\"".to_string());
+        let warning = history_safety_warning(&self.history_safety_disabled, self.tabs.active_id());
+        let _ = chrome.evaluate_script(&format!(
+            "window.setHistory?.({json}); window.setHistoryEnabled?.({}); window.setHistoryWritable?.({}); window.setHistoryError?.({error}); window.setHistorySafetyWarning?.({warning});",
+            self.history_enabled, self.history_writable
+        ));
+    }
+
+    fn set_history_status(&self, message: &str) {
+        self.set_status(message); // `role=status aria-live=polite`
+    }
+
+    /// Explicit opt-in/out. `0` disabled; `fetch_add` EVERY toggle.
+    /// Cancels old queued completions + starts in current generation. No save.
+    fn set_history_enabled(&mut self, enabled: bool) {
+        if !self.history_writable && enabled {
+            self.set_history_status("History is disabled; file was not changed");
+            return;
+        }
+        if self.history_enabled == enabled {
+            return; // no toggle, no generation increment
+        }
+        self.history_enabled = enabled;
+        self.history_generation.fetch_add(1, Ordering::AcqRel);
+        self.push_history();
+        self.set_history_status(if enabled {
+            "History recording enabled"
+        } else {
+            "History recording disabled"
+        });
+    }
+
+    /// Current-generation guard for queued events. No `Source`.
+    #[cfg(windows)]
+    fn history_event_is_current(&self, event: &navigation::NavigationCompleted) -> bool {
+        self.permissions_ready
+            && self.history_enabled
+            && self.history_writable
+            && self.history_generation.load(Ordering::Acquire) != 0
+            && event.starting_generation == self.history_generation.load(Ordering::Acquire)
+            && event.starting_generation != 0
+            && history_completion_allowed(
+                &self.tabs,
+                &self.history_safety_disabled,
+                event.tab,
+            ) // live `TabId`, not fail-closed
+            && is_recordable_page_url(&event.url) // local start page is not user history
+    }
+
+    /// `NavigationCompleted` `IsSuccess` + recorded `NavigationStarting`.
+    /// Re-check consent/generation + `TabId` + `navigation::` invariants.
+    /// `navigation::` already `IsSuccess`, `navigation_id`, no `Source`, no
+    /// failed/blocked. `navigation_id` not re-derived from `Navigated`.
+    /// clone -> `History::record` -> `save` -> commit. No file on startup.
+    ///
+    /// Single-thread transactional invariant: `set_history_enabled`,
+    /// `handle_command`, tab close/mutation, and `record_history` run only on
+    /// the winit event-loop thread. `navigation::` COM callbacks never mutate
+    /// history directly; they only `EventLoopProxy::send_event`. `History::save`
+    /// is synchronous; no toggle/close/navigation event can execute between
+    /// pre-save checks and `save`. `self.history` commits only after `save`.
+    /// No post-save stale recheck; no rollback overwriting concurrent changes.
+    #[cfg(windows)]
+    fn record_history(&mut self, event: navigation::NavigationCompleted) {
+        if self.private_tabs.contains(&event.tab) {
+            return;
+        }
+        if !self.history_event_is_current(&event) {
+            return;
+        }
+        let mut next = self.history.clone();
+        let recorded = match next.record(&event.url, now_unix_seconds()) {
+            Ok(recorded) => recorded,
+            Err(error) => {
+                eprintln!("Could not record history: {error}");
+                self.set_history_status(&format!("History not recorded: {error}"));
+                return;
+            }
+        };
+        if !recorded {
+            return; // consecutive duplicate; no save; no new file
+        }
+        // Re-check after clone; save before committing memory.
+        if !self.history_event_is_current(&event) {
+            return;
+        }
+        if let Err(error) = next.save(&self.history_path) {
+            eprintln!("Could not save history: {error}");
+            self.history_writable = false;
+            self.history_error = Some(format!("History disabled after save failure: {error}"));
+            self.set_history_status(&format!("History not saved: {error}"));
+            self.push_history();
+            return; // memory unchanged; original preserved by `save`; writes disabled
+        }
+        self.history = next;
+        self.push_history();
+    }
+
+    fn remove_history(&mut self, id: u64) {
+        if !self.history_writable {
+            self.set_history_status("History is disabled; file was not changed");
+            return;
+        }
+        if !self.history.contains_id(id) {
+            self.set_history_status("History entry not found");
+            return;
+        }
+        let mut next = self.history.clone();
+        next.remove(id);
+        if let Err(error) = next.save(&self.history_path) {
+            eprintln!("Could not save history: {error}");
+            self.history_writable = false;
+            self.history_error = Some(format!("History disabled after save failure: {error}"));
+            self.set_history_status(&format!("History not removed: {error}"));
+            self.push_history();
+            return;
+        }
+        self.history = next;
+        self.push_history();
+        self.set_history_status("History entry removed");
+    }
+
+    fn clear_history(&mut self) {
+        if !self.history_writable {
+            self.set_history_status("History is disabled; file was not changed");
+            return;
+        }
+        let mut next = self.history.clone();
+        next.clear(); // preserve `next_id` watermark in `history::History`
+        if let Err(error) = next.save(&self.history_path) {
+            eprintln!("Could not save history: {error}");
+            self.history_writable = false;
+            self.history_error = Some(format!("History disabled after save failure: {error}"));
+            self.set_history_status(&format!("History not cleared: {error}"));
+            self.push_history();
+            return;
+        }
+        self.history = next;
+        self.push_history();
+        self.set_history_status("History cleared");
+    }
+
+    fn open_history(&mut self, id: u64) {
+        if !self.tabs.contains(self.tabs.active_id()) {
+            self.set_history_status("No active tab");
+            return;
+        }
+        let Some(url) = self
+            .history
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.url.clone())
+        else {
+            self.set_history_status("History entry not found");
+            return;
+        };
+        // Membership validated native; `navigate` re-checks `is_page_url`.
+        self.navigate(&url);
+    }
+
+    fn set_status(&self, message: &str) {
+        let Some(chrome) = &self.chrome else {
+            return;
+        };
+        let Ok(json) = serde_json::to_string(message) else {
+            return;
+        };
+        let _ = chrome.evaluate_script(&format!("window.setStatus?.({json})"));
+    }
+
+    fn focus_address(&self) {
+        if let Some(chrome) = &self.chrome {
+            // Creating a child webview can move native focus; make sure the
+            // chrome webview owns it before focusing the address field.
+            let _ = chrome.focus();
+            let _ = chrome.evaluate_script("window.focusAddress?.()");
+        }
+    }
+
+    /// Creates a new tab and its webview.
+    ///
+    /// The model is updated first so the navigation handler can carry the new
+    /// id. If webview creation fails the tab is removed again; the active tab
+    /// is never changed and the UI never sees the half-created tab. The only
+    /// trace of a failure is a skipped id, which is harmless because ids are
+    /// monotonic and never reused.
+    fn open_tab(&mut self, url: &str) -> Result<(), String> {
+        if self.tabs.len() >= session::MAX_TABS {
+            return Err("tab limit reached".to_string());
+        }
+        // Reject before touching the model: a tab is never created for an
+        // unsafe URL, so a failed attempt cannot leave partial state.
+        if !is_allowed_page_url(url) {
+            return Err("refusing a tab with an unsafe URL".to_string());
+        }
+        let previous_active = self.tabs.active_id();
+        let id = self.tabs.add(url);
+        let page = match self.create_page(id, url, false) {
+            Ok(page) => page,
+            Err(error) => {
+                let _ = self.tabs.close(id);
+                clear_history_safety_disabled(&mut self.history_safety_disabled, id);
+                return Err(error);
+            }
+        };
+        if !self.tabs.select(id) {
+            // Unregister observers before dropping `page`; no partial tab.
+            #[cfg(windows)]
+            self.audio_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.accelerator_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.shield_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.navigation_subscriptions.remove(&id);
+            self.tab_current_urls.remove(&id);
+            let _ = self.tabs.close(id);
+            clear_history_safety_disabled(&mut self.history_safety_disabled, id);
+            return Err("new tab could not be activated".to_string());
+        }
+        let now = Instant::now();
+        self.last_active.insert(previous_active, now);
+        self.last_active.insert(id, now);
+        self.pages.insert(id, page);
+        self.sync_visibility();
+        self.push_ui(true);
+        Ok(())
+    }
+
+    /// Creates the webview for `id` if it does not exist yet.
+    ///
+    /// Restored tabs start without a webview; the first activation builds it
+    /// from the URL stored in the model, so startup does not pay for every
+    /// restored tab. The URL is re-validated here because the model stores
+    /// strings verbatim and persistence is owned by another layer.
+    fn ensure_page(&mut self, id: TabId) -> Result<(), String> {
+        if self.pages.contains_key(&id) {
+            return Ok(());
+        }
+        let url = self.tabs.get(id).ok_or("unknown tab")?.url().to_string();
+        if !is_allowed_page_url(&url) {
+            return Err("refusing a tab with an unsafe URL".to_string());
+        }
+        let page = self.create_page(id, &url, false)?;
+        self.pages.insert(id, page);
+        Ok(())
+    }
+
+    fn select_tab(&mut self, id: TabId) -> Result<(), String> {
+        if !self.tabs.contains(id) {
+            return Ok(());
+        }
+        let previous_active = self.tabs.active_id();
+        self.ensure_page(id)?;
+        if !self.tabs.select(id) {
+            return Ok(());
+        }
+        let now = Instant::now();
+        self.last_active.insert(previous_active, now);
+        self.last_active.insert(id, now);
+        if self.suspended_tabs.remove(&id)
+            && let Some(page) = self.pages.get(&id)
+        {
+            #[cfg(windows)]
+            let _ = privacy_webview::resume(page);
+        }
+        self.sync_visibility();
+        self.push_ui(true);
+        Ok(())
+    }
+
+    /// Closes a tab. Returns false for an unknown id or the last remaining tab
+    /// (the model refuses to become empty).
+    fn close_tab(&mut self, id: TabId) -> bool {
+        let was_active = self.tabs.active_id() == id;
+        if was_active && self.tabs.len() > 1 {
+            let index = self.tabs.active_index();
+            let next_index = if index + 1 < self.tabs.len() {
+                index + 1
+            } else {
+                index - 1
+            };
+            let next = self.tabs.tab_at(next_index).expect("neighbor exists").id();
+            if let Err(error) = self.ensure_page(next) {
+                eprintln!("Could not activate next tab: {error}");
+                self.set_status("Tab could not be closed");
+                return false;
+            }
+        }
+        // Close the model entry first: any late navigation event for this id
+        // is rejected from now on. Unregister both observers before dropping
+        // the page webview; `NavigationSubscription::drop` removes both tokens.
+        let closed_url = self.tabs.get(id).map(|tab| tab.url().to_string());
+        let was_private = self.private_tabs.contains(&id);
+        if !self.tabs.close(id) {
+            return false;
+        }
+        if !was_private && let Some(url) = closed_url {
+            push_closed_tab(&mut self.closed_tabs, &url);
+        }
+        clear_history_safety_disabled(&mut self.history_safety_disabled, id);
+        self.last_active.remove(&id);
+        self.tab_titles.remove(&id);
+        self.tab_favicons.remove(&id);
+        self.loading_tabs.remove(&id);
+        self.tab_zooms.remove(&id);
+        self.shield_blocked_counts.remove(&id);
+        self.pinned_tabs.remove(&id);
+        self.private_tabs.remove(&id);
+        self.audible_tabs.remove(&id);
+        self.muted_tabs.remove(&id);
+        self.suspended_tabs.remove(&id);
+        self.tab_current_urls.remove(&id);
+        #[cfg(windows)]
+        self.fullscreen_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.favicon_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.audio_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.accelerator_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.shield_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.navigation_subscriptions.remove(&id);
+        self.pages.remove(&id);
+        if was_active {
+            self.last_active
+                .insert(self.tabs.active_id(), Instant::now());
+        }
+        self.sync_visibility();
+        // Only force the address bar when the active tab changed; closing a
+        // background tab must not discard an in-progress address edit.
+        self.push_ui(was_active);
+        true
+    }
+
+    fn navigate(&self, input: &str) {
+        // Reject reserved lookalikes before `resolve_address` normalizes away
+        // an explicit default port or adds a trailing slash. The exact home
+        // URL is the sole exception.
+        let raw = input.trim();
+        if is_reserved_start_namespace(raw) && !is_start_page_url(raw) && !is_bare_start_host(raw) {
+            self.set_status("Cannot navigate: unsafe URL");
+            return;
+        }
+        let (search_engine, https_first) = self
+            .preferences
+            .read()
+            .map(|p| (p.search_engine, p.https_first))
+            .unwrap_or((SearchEngine::DuckDuckGo, true));
+        let Some(mut url) = pulse_browser::resolve_address_with_engine(input, search_engine) else {
+            self.set_status("Cannot navigate: invalid address");
+            return;
+        };
+        if https_first {
+            url = pulse_browser::upgrade_http_to_https_if_remote(&url);
+        }
+        // Defense in depth: the resolver is expected to reject userinfo, but
+        // the tab model must never receive such a URL through any path. The
+        // raw-to-resolved guard stops obfuscated bare hosts and default ports.
+        if !is_allowed_resolved_start(raw, &url) || !is_allowed_page_url(&url) {
+            self.set_status("Cannot navigate: unsafe URL");
+            return;
+        }
+        let Some(page) = self.pages.get(&self.tabs.active_id()) else {
+            self.set_status("Cannot navigate: no active page");
+            return;
+        };
+        if let Err(error) = page.load_url(&url) {
+            eprintln!("Navigation failed: {error}");
+            self.set_status(&format!("Navigation failed: {error}"));
+        }
+    }
+
+    /// Uses the webview's native history instead of executing page script.
+    fn back_active(&self) {
+        let Some(page) = self.pages.get(&self.tabs.active_id()) else {
+            return;
+        };
+        match page.can_go_back() {
+            Ok(true) => {
+                if let Err(error) = page.go_back() {
+                    eprintln!("Back failed: {error}");
+                }
+            }
+            Ok(false) => {}
+            Err(error) => eprintln!("Back state failed: {error}"),
+        }
+    }
+
+    /// Uses the webview's native history instead of executing page script.
+    fn forward_active(&self) {
+        let Some(page) = self.pages.get(&self.tabs.active_id()) else {
+            return;
+        };
+        match page.can_go_forward() {
+            Ok(true) => {
+                if let Err(error) = page.go_forward() {
+                    eprintln!("Forward failed: {error}");
+                }
+            }
+            Ok(false) => {}
+            Err(error) => eprintln!("Forward state failed: {error}"),
+        }
+    }
+
+    fn reload_active(&self) {
+        if let Some(page) = self.pages.get(&self.tabs.active_id())
+            && let Err(error) = page.reload()
+        {
+            eprintln!("Reload failed: {error}");
+        }
+    }
+
+    fn handle_navigated(&mut self, tab: TabId, url: String) {
+        if let Some(cell) = self.tab_current_urls.get(&tab)
+            && let Ok(mut guard) = cell.write()
+        {
+            *guard = url.clone();
+        }
+        match apply_navigation(&mut self.tabs, tab, &url) {
+            NavigationUpdate::Ignored => {}
+            NavigationUpdate::Background => {
+                self.push_tabs();
+                self.save_session();
+            }
+            NavigationUpdate::Active => {
+                self.push_navigation_ui();
+                self.save_session();
+            }
+        }
+    }
+
+    fn save_session(&self) {
+        let Some(path) = &self.session_path else {
+            return;
+        };
+        let mut persisted_tabs = Vec::new();
+        let mut active_index = 0usize;
+        let active_id = self.tabs.active_id();
+        for tab in self.tabs.iter() {
+            if self.private_tabs.contains(&tab.id()) {
+                continue;
+            }
+            if tab.id() == active_id {
+                active_index = persisted_tabs.len();
+            }
+            persisted_tabs.push(tab.url().to_string());
+        }
+        if persisted_tabs.is_empty() {
+            return;
+        }
+        let snapshot = Session {
+            tabs: persisted_tabs,
+            active_index,
+        };
+        if let Err(error) = session::save_session(path, &snapshot) {
+            eprintln!("Could not save session: {error}");
+            self.set_status("Session could not be saved");
+        }
+    }
+
+    fn handle_command(&mut self, body: &str) {
+        let Ok(command) = serde_json::from_str::<Command>(body) else {
+            return;
+        };
+        match command.action.as_str() {
+            "window.drag" => {
+                if let Some(window) = &self.window {
+                    let _ = window.drag_window();
+                }
+                return;
+            }
+            "window.minimize" => {
+                if let Some(window) = &self.window {
+                    window.set_minimized(true);
+                }
+                return;
+            }
+            "window.toggle_maximize" => {
+                if let Some(window) = &self.window {
+                    window.set_maximized(!window.is_maximized());
+                    self.push_window_state();
+                }
+                return;
+            }
+            "window.close" => {
+                self.exit_requested = true;
+                return;
+            }
+            _ => {}
+        }
+        if !self.permissions_ready && command.action != "ready" {
+            self.set_status("Permission check has not completed");
+            return;
+        }
+        match command.action.as_str() {
+            "ready" => {
+                self.push_ui(true);
+                if let Some(error) = self.bookmarks_error.clone() {
+                    self.set_status(&error);
+                }
+            }
+            "navigate" => self.navigate(&command.value),
+            "add" => {
+                let raw = command.value.trim();
+                let search_engine = self
+                    .preferences
+                    .read()
+                    .map(|p| p.search_engine)
+                    .unwrap_or(SearchEngine::DuckDuckGo);
+                let url = if raw.is_empty() {
+                    HOME.to_string()
+                } else {
+                    match pulse_browser::resolve_address_with_engine(raw, search_engine) {
+                        Some(url) => url,
+                        None => return,
+                    }
+                };
+                if !add_command_allowed(raw, &url) {
+                    self.set_status("Cannot open tab: unsafe URL");
+                    return;
+                }
+                match self.open_tab(&url) {
+                    Ok(()) => {
+                        self.set_status("");
+                        self.save_session();
+                        self.focus_address();
+                    }
+                    Err(error) => {
+                        eprintln!("Tab creation failed: {error}");
+                        self.set_status("Tab could not be created");
+                    }
+                }
+            }
+            "select" => {
+                if let Some(id) = parse_tab_id(&command.value) {
+                    match self.select_tab(id) {
+                        Ok(()) => {
+                            self.set_status("");
+                            self.save_session();
+                        }
+                        Err(error) => {
+                            eprintln!("Tab activation failed: {error}");
+                            self.set_status("Tab could not be activated");
+                        }
+                    }
+                }
+            }
+            "close" => {
+                let Some(id) = parse_tab_id(&command.value) else {
+                    return;
+                };
+                if self.pinned_tabs.contains(&id) {
+                    self.set_status("Unpin tab before closing");
+                    return;
+                }
+                if self.tabs.contains(id) && self.tabs.len() == 1 {
+                    self.set_status("At least one tab must stay open");
+                    return;
+                }
+                if self.close_tab(id) {
+                    self.set_status("");
+                    self.save_session();
+                } else {
+                    self.set_status("Tab could not be closed");
+                }
+            }
+            "add_private" => match self.open_private_tab() {
+                Ok(()) => {
+                    self.set_status("Private tab opened (not saved to session or history)");
+                    self.focus_address();
+                }
+                Err(error) => {
+                    eprintln!("Private tab failed: {error}");
+                    self.set_status("Private tab could not be created");
+                }
+            },
+            "tab.toggle_pin" => {
+                let target = if command.value.trim().is_empty() {
+                    self.tabs.active_id()
+                } else if let Some(id) = parse_tab_id(&command.value) {
+                    id
+                } else {
+                    return;
+                };
+                if !self.tabs.contains(target) {
+                    return;
+                }
+                if !self.pinned_tabs.remove(&target) {
+                    self.pinned_tabs.insert(target);
+                    let first_unpinned = self
+                        .tabs
+                        .iter()
+                        .map(|t| t.id())
+                        .find(|id| *id != target && !self.pinned_tabs.contains(id));
+                    if let Some(first_unpinned) = first_unpinned {
+                        self.tabs.move_tab(target, first_unpinned);
+                    }
+                }
+                self.push_tabs();
+                self.save_session();
+            }
+            "tab.toggle_mute" => {
+                let target = if command.value.trim().is_empty() {
+                    self.tabs.active_id()
+                } else if let Some(id) = parse_tab_id(&command.value) {
+                    id
+                } else {
+                    return;
+                };
+                if !self.tabs.contains(target) {
+                    return;
+                }
+                let next_muted = !self.muted_tabs.remove(&target);
+                if next_muted {
+                    self.muted_tabs.insert(target);
+                }
+                #[cfg(windows)]
+                if let Some(page) = self.pages.get(&target)
+                    && let Err(error) = audio_webview::set_muted(page, next_muted)
+                {
+                    eprintln!("Could not change mute state: {error}");
+                }
+                self.push_tabs();
+            }
+            "tab.move" => {
+                let mut parts = command.value.split(':');
+                let Some(from) = parts.next().and_then(parse_tab_id) else {
+                    return;
+                };
+                let Some(to) = parts.next().and_then(parse_tab_id) else {
+                    return;
+                };
+                if self.tabs.move_tab(from, to) {
+                    self.push_tabs();
+                    self.save_session();
+                }
+            }
+            "find.query" =>
+            {
+                #[cfg(windows)]
+                if let Some(page) = self.pages.get(&self.tabs.active_id()) {
+                    let query = command.value.trim();
+                    if query.is_empty() {
+                        find_webview::stop_find(page);
+                        self.push_find_counts(-1, 0);
+                    } else {
+                        let tab = self.tabs.active_id();
+                        let proxy = self.proxy.clone();
+                        if let Err(error) =
+                            find_webview::start_find(page, query, move |active, total| {
+                                let _ = proxy.send_event(BrowserEvent::FindCounts {
+                                    tab,
+                                    active,
+                                    total,
+                                });
+                            })
+                        {
+                            self.set_status(&error);
+                        }
+                    }
+                }
+            }
+            "find.next" => {
+                #[cfg(windows)]
+                if let Some(page) = self.pages.get(&self.tabs.active_id())
+                    && let Ok((active, total)) = find_webview::find_next(page)
+                {
+                    self.push_find_counts(active, total);
+                }
+            }
+            "find.prev" => {
+                #[cfg(windows)]
+                if let Some(page) = self.pages.get(&self.tabs.active_id())
+                    && let Ok((active, total)) = find_webview::find_previous(page)
+                {
+                    self.push_find_counts(active, total);
+                }
+            }
+            "find.stop" => {
+                #[cfg(windows)]
+                if let Some(page) = self.pages.get(&self.tabs.active_id()) {
+                    find_webview::stop_find(page);
+                }
+                self.push_find_counts(-1, 0);
+            }
+            "site_perm.set" => {
+                if !self.site_permissions_writable {
+                    self.set_status("Site permissions are disabled; file was not changed");
+                    return;
+                }
+                let Ok(req) = serde_json::from_str::<SitePermissionCommand>(&command.value) else {
+                    return;
+                };
+                let Some(kind) = SitePermission::parse_id(&req.permission) else {
+                    return;
+                };
+                let Some(origin) = normalize_origin(self.tabs.active_url()) else {
+                    self.set_status("Cannot change permissions for this page");
+                    return;
+                };
+                let mut next = match self.site_permissions.read() {
+                    Ok(g) => g.clone(),
+                    Err(_) => return,
+                };
+                if let Err(error) = next.set_allowed(&origin, kind, req.allowed) {
+                    self.set_status(&error.to_string());
+                    return;
+                }
+                if let Err(error) = next.save(&self.site_permissions_path) {
+                    self.set_status(&format!("Could not save site permissions: {error}"));
+                    return;
+                }
+                if let Ok(mut g) = self.site_permissions.write() {
+                    *g = next;
+                }
+                self.site_permissions_error = None;
+                self.push_site_permissions();
+                let verb = if req.allowed { "Allowed" } else { "Blocked" };
+                self.set_status(&format!(
+                    "{verb} {} for {origin} (reload page to apply)",
+                    kind.label()
+                ));
+            }
+            "downloads.open" => {
+                let Ok(id) = command.value.trim().parse::<u64>() else {
+                    return;
+                };
+                if let Some(rec) = self
+                    .downloads
+                    .iter()
+                    .find(|d| d.id == id && d.status == "completed")
+                {
+                    let path = Path::new(&rec.path);
+                    if path.exists() {
+                        let _ = std::process::Command::new("cmd")
+                            .args(["/C", "start", "", &rec.path])
+                            .spawn();
+                    } else {
+                        self.set_status("Downloaded file no longer exists");
+                    }
+                }
+            }
+            "downloads.reveal" => {
+                let Ok(id) = command.value.trim().parse::<u64>() else {
+                    return;
+                };
+                if let Some(rec) = self.downloads.iter().find(|d| d.id == id) {
+                    let _ = std::process::Command::new("explorer.exe")
+                        .arg(format!("/select,{}", rec.path))
+                        .spawn();
+                }
+            }
+            "downloads.clear" => {
+                self.downloads.retain(|d| d.status == "downloading");
+                self.push_downloads();
+            }
+            "shield.update_lists" => {
+                let data_dir = self.data_directory.clone();
+                let filters_path = self.filters_path.clone();
+                let engine_ref = Arc::clone(&self.shield_engine);
+                let proxy = self.proxy.clone();
+                self.set_status("Downloading uBlock Origin + EasyList rules...");
+                thread::spawn(move || {
+                    let mut downloaded: Vec<String> = Vec::new();
+                    for (_name, url) in pulse_browser::shield::OFFICIAL_UBLOCK_LISTS {
+                        let ps_cmd = format!(
+                            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 '{url}').Content"
+                        );
+                        let Ok(out) = std::process::Command::new("powershell")
+                            .args(["-NoProfile", "-Command", &ps_cmd])
+                            .output()
+                        else {
+                            continue;
+                        };
+                        if !out.status.success()
+                            || out.stdout.is_empty()
+                            || (out.stdout.len() as u64)
+                                > pulse_browser::shield::MAX_CUSTOM_FILTERS_BYTES
+                        {
+                            continue;
+                        }
+                        if let Ok(text) = String::from_utf8(out.stdout) {
+                            downloaded.push(text);
+                        }
+                    }
+                    let result = if downloaded.is_empty() {
+                        Err("Could not download filter lists".to_string())
+                    } else {
+                        ShieldEngine::compile_and_save_lists(&data_dir, &downloaded, &filters_path)
+                            .map(|next_engine| {
+                                let count = next_engine.rule_count();
+                                if let Ok(mut guard) = engine_ref.write() {
+                                    *guard = next_engine;
+                                }
+                                count
+                            })
+                    };
+                    let _ = proxy.send_event(BrowserEvent::ShieldListsUpdated(result));
+                });
+            }
+            "back" => self.back_active(),
+            "forward" => self.forward_active(),
+            "reload" => self.reload_active(),
+            "home" => self.navigate(HOME),
+            "reopen_closed" => {
+                let Some(url) = pop_closed_tab(&mut self.closed_tabs) else {
+                    self.set_status("No recently closed tabs");
+                    return;
+                };
+                match self.open_tab(&url) {
+                    Ok(()) => {
+                        self.set_status("Reopened closed tab");
+                        self.save_session();
+                    }
+                    Err(error) => {
+                        eprintln!("Could not reopen closed tab: {error}");
+                        self.set_status("Tab could not be reopened");
+                    }
+                }
+            }
+            "duplicate" => {
+                let url = self.tabs.active_url().to_string();
+                match self.open_tab(&url) {
+                    Ok(()) => {
+                        self.set_status("");
+                        self.save_session();
+                    }
+                    Err(error) => {
+                        eprintln!("Could not duplicate tab: {error}");
+                        self.set_status("Tab could not be duplicated");
+                    }
+                }
+            }
+            "tab.duplicate" => {
+                let target = if command.value.trim().is_empty() {
+                    self.tabs.active_id()
+                } else if let Some(id) = parse_tab_id(&command.value) {
+                    id
+                } else {
+                    return;
+                };
+                let Some(url) = self.tabs.get(target).map(|t| t.url().to_string()) else {
+                    return;
+                };
+                match self.open_tab(&url) {
+                    Ok(()) => {
+                        self.set_status("");
+                        self.save_session();
+                    }
+                    Err(error) => {
+                        eprintln!("Could not duplicate tab: {error}");
+                        self.set_status("Tab could not be duplicated");
+                    }
+                }
+            }
+            "tab.sleep" => {
+                let Some(id) = parse_tab_id(&command.value) else {
+                    return;
+                };
+                if id == self.tabs.active_id() {
+                    self.set_status("Cannot sleep the active tab");
+                    return;
+                }
+                if self.sleep_tabs(&[id]) > 0 {
+                    self.set_status("Tab put to sleep");
+                }
+            }
+            "close_others" => {
+                let keep = if command.value.trim().is_empty() {
+                    self.tabs.active_id()
+                } else if let Some(id) = parse_tab_id(&command.value) {
+                    id
+                } else {
+                    return;
+                };
+                if !self.tabs.contains(keep) {
+                    return;
+                }
+                if let Err(error) = self.ensure_page(keep) {
+                    eprintln!("Could not activate kept tab: {error}");
+                    self.set_status("Could not close other tabs");
+                    return;
+                }
+                let others: Vec<TabId> = self
+                    .tabs
+                    .iter()
+                    .map(|t| t.id())
+                    .filter(|id| *id != keep && !self.pinned_tabs.contains(id))
+                    .collect();
+                if others.is_empty() {
+                    return;
+                }
+                let _ = self.tabs.select(keep);
+                for other in others {
+                    let closed_url = self.tabs.get(other).map(|t| t.url().to_string());
+                    let was_private = self.private_tabs.contains(&other);
+                    if self.tabs.close(other) {
+                        if !was_private && let Some(url) = closed_url {
+                            push_closed_tab(&mut self.closed_tabs, &url);
+                        }
+                        clear_history_safety_disabled(&mut self.history_safety_disabled, other);
+                        self.last_active.remove(&other);
+                        self.tab_titles.remove(&other);
+                        self.tab_favicons.remove(&other);
+                        self.loading_tabs.remove(&other);
+                        self.tab_zooms.remove(&other);
+                        self.shield_blocked_counts.remove(&other);
+                        self.private_tabs.remove(&other);
+                        self.audible_tabs.remove(&other);
+                        self.muted_tabs.remove(&other);
+                        self.suspended_tabs.remove(&other);
+                        self.tab_current_urls.remove(&other);
+                        #[cfg(windows)]
+                        self.fullscreen_subscriptions.remove(&other);
+                        #[cfg(windows)]
+                        self.favicon_subscriptions.remove(&other);
+                        #[cfg(windows)]
+                        self.audio_subscriptions.remove(&other);
+                        #[cfg(windows)]
+                        self.accelerator_subscriptions.remove(&other);
+                        #[cfg(windows)]
+                        self.shield_subscriptions.remove(&other);
+                        #[cfg(windows)]
+                        self.navigation_subscriptions.remove(&other);
+                        self.pages.remove(&other);
+                    }
+                }
+                self.last_active.insert(keep, Instant::now());
+                self.sync_visibility();
+                self.push_ui(true);
+                self.save_session();
+                self.set_status("Closed other tabs");
+            }
+            "zoom.in" => {
+                let current = self
+                    .tab_zooms
+                    .get(&self.tabs.active_id())
+                    .copied()
+                    .unwrap_or(1.0);
+                self.set_active_zoom(clamp_zoom(current, ZOOM_STEP));
+            }
+            "zoom.out" => {
+                let current = self
+                    .tab_zooms
+                    .get(&self.tabs.active_id())
+                    .copied()
+                    .unwrap_or(1.0);
+                self.set_active_zoom(clamp_zoom(current, -ZOOM_STEP));
+            }
+            "zoom.reset" => {
+                self.set_active_zoom(1.0);
+            }
+            "prefs.set_search_engine" => {
+                let Some(engine) = SearchEngine::parse_id(&command.value) else {
+                    self.set_status("Unknown search engine");
+                    return;
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.search_engine = engine;
+                    },
+                    false,
+                );
+            }
+            "prefs.set_shield" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.shield_enabled_flag.store(enabled, Ordering::Relaxed);
+                self.update_preferences(
+                    |prefs| {
+                        prefs.shield_enabled = enabled;
+                    },
+                    false,
+                );
+                self.push_shield();
+                self.set_status(if enabled {
+                    "Pulse Shield enabled"
+                } else {
+                    "Pulse Shield disabled"
+                });
+            }
+            "prefs.set_sounds" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.sounds = enabled;
+                    },
+                    false,
+                );
+            }
+            "prefs.set_new_tab_links" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.allow_new_tab_links_flag
+                    .store(enabled, Ordering::Relaxed);
+                self.update_preferences(
+                    |prefs| {
+                        prefs.allow_new_tab_links = enabled;
+                    },
+                    false,
+                );
+            }
+            "prefs.set_downloads" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.allow_downloads_flag.store(enabled, Ordering::Relaxed);
+                self.update_preferences(
+                    |prefs| {
+                        prefs.allow_downloads = enabled;
+                    },
+                    false,
+                );
+            }
+            "prefs.set_tracking_prevention" => {
+                let Some(level) = TrackingPrevention::parse_id(&command.value) else {
+                    self.set_status("Invalid tracking prevention level");
+                    return;
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.tracking_prevention = level;
+                    },
+                    false,
+                );
+                #[cfg(windows)]
+                if let Some(chrome) = &self.chrome
+                    && let Err(error) = privacy_webview::apply_tracking_prevention(chrome, level)
+                {
+                    self.set_status(&error);
+                    return;
+                }
+                self.set_status(&format!("Tracking prevention: {}", level.id()));
+            }
+            "prefs.set_https_first" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.https_first = enabled;
+                    },
+                    false,
+                );
+                self.set_status(if enabled {
+                    "HTTPS-First enabled"
+                } else {
+                    "HTTPS-First disabled"
+                });
+            }
+            "prefs.set_clear_cookies_on_exit" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.clear_cookies_on_exit = enabled;
+                    },
+                    false,
+                );
+                self.set_status(if enabled {
+                    "Cookies will be cleared on exit"
+                } else {
+                    "Cookies will persist across restarts"
+                });
+            }
+            "privacy.clear_site_data" =>
+            {
+                #[cfg(windows)]
+                if let Some(chrome) = &self.chrome {
+                    let proxy = self.proxy.clone();
+                    self.set_status("Clearing cookies & site data...");
+                    if let Err(error) = privacy_webview::clear_browsing_data(chrome, move |res| {
+                        let _ = proxy.send_event(BrowserEvent::BrowsingDataCleared(res));
+                    }) {
+                        self.set_status(&error);
+                    }
+                }
+            }
+            "bookmarks.import" => {
+                let Some(source) = BrowserSource::parse_id(&command.value) else {
+                    self.set_status("Unknown browser import source");
+                    return;
+                };
+                if !self.bookmarks_writable {
+                    self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+                    return;
+                }
+                let imported = match import::import_from_browser(source) {
+                    Ok(list) => list,
+                    Err(error) => {
+                        self.set_bookmarks_status(&error);
+                        return;
+                    }
+                };
+                let mut next = self.bookmarks.clone();
+                let mut added = 0usize;
+                for bm in imported {
+                    if matches!(next.try_add(&bm.url, &bm.title), Ok(true)) {
+                        added += 1;
+                    }
+                }
+                if added == 0 {
+                    self.set_bookmarks_status(&format!(
+                        "No new bookmarks to import from {}",
+                        source.label()
+                    ));
+                    return;
+                }
+                if let Err(error) = next.save(&self.bookmarks_path) {
+                    self.set_bookmarks_status(&format!("Import failed: {error}"));
+                    return;
+                }
+                self.bookmarks = next;
+                self.bookmarks_error = None;
+                if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
+                    *dial = self.bookmarks.bookmarks.clone();
+                }
+                self.push_bookmarks();
+                self.reload_start_pages();
+                self.set_bookmarks_status(&format!(
+                    "Imported {added} bookmark(s) from {}",
+                    source.label()
+                ));
+            }
+            // Expandable panel: closed set of values, no arbitrary sizes.
+            "panel.set" => match command.value.as_str() {
+                "open" => self.set_panel_mode(PanelMode::Open),
+                "compact" => self.set_panel_mode(PanelMode::Compact),
+                "closed" => self.set_panel_mode(PanelMode::Closed),
+                _ => {}
+            },
+            // Bookmark actions. `bookmark.add` uses native active URL; no
+            // trusted page ever controls which URL is bookmarked. Open/remove
+            // payloads are validated + membership-checked. `bookmarks_writable`
+            // false on load failure blocks mutations; `permissions_ready` above.
+            "prefs.set_bookmarks_bar" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.show_bookmarks_bar = enabled;
+                    },
+                    false,
+                );
+                self.relayout();
+                self.set_status(if enabled {
+                    "Bookmarks bar pinned"
+                } else {
+                    "Bookmarks bar hidden"
+                });
+            }
+            "bookmark.edit" => {
+                if !self.bookmarks_writable {
+                    self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+                    return;
+                }
+                let Ok(req) = serde_json::from_str::<BookmarkEditCommand>(&command.value) else {
+                    self.set_bookmarks_status("Invalid bookmark edit");
+                    return;
+                };
+                let mut next = self.bookmarks.clone();
+                match next.try_update_details(&req.url, &req.title, req.folder.as_deref()) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        self.set_bookmarks_status("Bookmark not found");
+                        return;
+                    }
+                    Err(error) => {
+                        self.set_bookmarks_status(&format!("Cannot edit bookmark: {error}"));
+                        return;
+                    }
+                }
+                if let Err(error) = next.save(&self.bookmarks_path) {
+                    self.set_bookmarks_status(&format!("Bookmark not saved: {error}"));
+                    return;
+                }
+                self.bookmarks = next;
+                self.bookmarks_error = None;
+                if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
+                    *dial = self.bookmarks.bookmarks.clone();
+                }
+                self.push_bookmarks();
+                self.reload_start_pages();
+                self.set_bookmarks_status("Bookmark updated");
+            }
+            "window.toggle_fullscreen" => {
+                self.set_fullscreen(!self.is_fullscreen);
+            }
+            "page.devtools" => {
+                #[cfg(windows)]
+                if let Some(page) = self.pages.get(&self.tabs.active_id())
+                    && let Err(error) = fullscreen_webview::open_devtools(page)
+                {
+                    self.set_status(&error);
+                }
+            }
+            "bookmark.add" => self.add_bookmark(),
+            "bookmark.remove" => self.remove_bookmark(&command.value),
+            "bookmark.open" => self.open_bookmark(&command.value),
+            // Opt-in history. trusted chrome only; `permissions_ready` above.
+            // `history.set_enabled` closed true/false. `history.open/remove`
+            // opaque numeric id validated against native list. No raw URL.
+            "history.set_enabled" => match command.value.as_str() {
+                "true" => self.set_history_enabled(true),
+                "false" => self.set_history_enabled(false),
+                _ => self.set_history_status("History toggle must be true or false"),
+            },
+            "history.open" => match command.value.trim().parse::<u64>() {
+                Ok(id) => self.open_history(id),
+                Err(_) => self.set_history_status("Invalid history id"),
+            },
+            "history.remove" => match command.value.trim().parse::<u64>() {
+                Ok(id) => self.remove_history(id),
+                Err(_) => self.set_history_status("Invalid history id"),
+            },
+            "history.clear" => self.clear_history(),
+            "prefs.set_preset" => {
+                let Some(preset) = ThemePreset::parse_id(&command.value) else {
+                    self.set_status("Unknown theme preset");
+                    return;
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.preset = preset;
+                        prefs.accent_override = None;
+                    },
+                    true,
+                );
+            }
+            "prefs.set_accent" => {
+                let raw = command.value.trim();
+                let next_accent = if raw.is_empty() {
+                    None
+                } else {
+                    let Some(hex) = validate_hex_color(raw) else {
+                        self.set_status("Accent color must be #RRGGBB");
+                        return;
+                    };
+                    Some(hex)
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.accent_override = next_accent;
+                    },
+                    true,
+                );
+            }
+            "prefs.set_density" => {
+                let Some(density) = Density::parse_id(&command.value) else {
+                    self.set_status("Invalid density value");
+                    return;
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.density = density;
+                    },
+                    false,
+                );
+            }
+            "prefs.set_layout" => {
+                let Some(layout) = LayoutMode::parse_id(&command.value) else {
+                    self.set_status("Invalid layout value");
+                    return;
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.layout = layout;
+                    },
+                    false,
+                );
+                self.relayout();
+            }
+            "prefs.set_glow" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => {
+                        self.set_status("Glow toggle must be true or false");
+                        return;
+                    }
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.glow = enabled;
+                    },
+                    true,
+                );
+            }
+            "prefs.set_sleep_after" => {
+                let Ok(secs) = command.value.trim().parse::<u64>() else {
+                    self.set_status("Invalid sleep timeout");
+                    return;
+                };
+                if !ALLOWED_SLEEP_SECS.contains(&secs) {
+                    self.set_status("Unsupported sleep timeout");
+                    return;
+                }
+                self.update_preferences(
+                    |prefs| {
+                        prefs.sleep_after_secs = secs;
+                    },
+                    false,
+                );
+            }
+            "tabs.sleep_inactive" => {
+                let loaded: Vec<TabId> = self
+                    .pages
+                    .keys()
+                    .copied()
+                    .filter(|id| {
+                        !self.pinned_tabs.contains(id)
+                            && !self.audible_tabs.contains(id)
+                            && !self.suspended_tabs.contains(id)
+                    })
+                    .collect();
+                let targets = tab_sleep::inactive_loaded_tabs(self.tabs.active_id(), &loaded);
+                let slept = self.sleep_tabs(&targets);
+                if slept == 0 {
+                    self.set_status("No eligible background tabs to suspend");
+                } else if slept == 1 {
+                    self.set_status("Suspended 1 background tab (zero reload)");
+                } else {
+                    self.set_status(&format!("Suspended {slept} background tabs (zero reload)"));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl ApplicationHandler<BrowserEvent> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let icon = build_pulse_window_icon();
+            let attributes = Window::default_attributes()
+                .with_title("Pulse Browser — Preview")
+                .with_decorations(false)
+                .with_window_icon(icon.clone())
+                .with_inner_size(LogicalSize::new(1200, 800))
+                .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_INNER_HEIGHT));
+            #[cfg(windows)]
+            let attributes = attributes
+                .with_taskbar_icon(icon)
+                .with_undecorated_shadow(true)
+                .with_corner_preference(CornerPreference::Round);
+            let window = event_loop.create_window(attributes)?;
+            let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+            let proxy = self.proxy.clone();
+            #[cfg(debug_assertions)]
+            let dev_ui = self.dev_ui.clone();
+            let layout = self.current_layout();
+            let show_bookmarks_bar = self.current_show_bookmarks_bar();
+            let chrome_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+                .with_custom_protocol("pulse".into(), move |_id, _request| {
+                    #[cfg(debug_assertions)]
+                    let body = if let Some(ref paths) = dev_ui {
+                        dev_ui::read_asset_bytes(&paths.chrome, include_bytes!("chrome.html"))
+                    } else {
+                        include_bytes!("chrome.html").to_vec()
+                    };
+                    #[cfg(not(debug_assertions))]
+                    let body = include_bytes!("chrome.html").to_vec();
+                    Response::builder()
+                        .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                        .header(HeaderName::from_static("cache-control"), "no-store")
+                        .body(body.into())
+                        .expect("static response is valid")
+                })
+                .with_url(CHROME_URL)
+                .with_bounds(chrome_bounds(
+                    size.width,
+                    size.height,
+                    layout,
+                    show_bookmarks_bar,
+                    self.panel_mode,
+                ))
+                .with_download_started_handler(|_url, _path| false)
+                .with_permission_handler(|_kind| PermissionResponse::Deny)
+                .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+                .with_ipc_handler(move |request| {
+                    // Defense in depth: the chrome webview is the only webview
+                    // with an IPC handler, and it still verifies that the
+                    // message came from the trusted origin and is small.
+                    if !is_chrome_origin(&request.uri().to_string()) {
+                        return;
+                    }
+                    if request.body().len() > MAX_IPC_BYTES {
+                        return;
+                    }
+                    let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+                })
+                .with_navigation_handler(|url| is_chrome_url(&url));
+            // The chrome document owns the browser shortcuts. WebView2 must not
+            // swallow Ctrl+R/F5/Ctrl+L before the page can turn them into IPC.
+            #[cfg(windows)]
+            let chrome_builder = chrome_builder.with_browser_accelerator_keys(false);
+            let chrome = chrome_builder.build_as_child(&window)?;
+            self.window = Some(window);
+            self.chrome = Some(chrome);
+            #[cfg(debug_assertions)]
+            if let Some(paths) = self.dev_ui.clone() {
+                eprintln!(
+                    "Pulse Dev UI live-reload active for {} and {}",
+                    paths.chrome.display(),
+                    paths.start.display()
+                );
+                let watcher_proxy = self.proxy.clone();
+                dev_ui::spawn_watcher(paths, move |target| {
+                    let _ = watcher_proxy.send_event(BrowserEvent::DevUiReload(target));
+                });
+            }
+            let sweep_proxy = self.proxy.clone();
+            thread::spawn(move || {
+                loop {
+                    thread::sleep(SLEEP_SWEEP_INTERVAL);
+                    if sweep_proxy.send_event(BrowserEvent::SleepSweep).is_err() {
+                        break;
+                    }
+                }
+            });
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.error = Some(error.to_string());
+            event_loop.exit();
+            return;
+        }
+
+        #[cfg(windows)]
+        {
+            let proxy = self.proxy.clone();
+            if let Err(error) = permissions::start(
+                self.chrome.as_ref().expect("chrome ready"),
+                Box::new(move |result| {
+                    let _ = proxy.send_event(BrowserEvent::PermissionsChecked(result));
+                }),
+            ) {
+                self.error = Some(error);
+                event_loop.exit();
+                return;
+            }
+            let completion = self.permission_completion.clone();
+            let timeout_proxy = self.proxy.clone();
+            thread::spawn(move || {
+                thread::sleep(PERMISSION_CHECK_TIMEOUT);
+                if !completion.load(Ordering::SeqCst) {
+                    let _ = timeout_proxy.send_event(BrowserEvent::PermissionsTimedOut);
+                }
+            });
+        }
+        #[cfg(not(windows))]
+        {
+            self.error = Some("Permission verification is only supported on Windows".into());
+            event_loop.exit();
+        }
+    }
+
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: BrowserEvent) {
+        match event {
+            BrowserEvent::Command(body) => {
+                self.handle_command(&body);
+                if self.exit_requested {
+                    let clear_on_exit = self
+                        .preferences
+                        .read()
+                        .is_ok_and(|p| p.clear_cookies_on_exit);
+                    #[cfg(windows)]
+                    if clear_on_exit && let Some(chrome) = &self.chrome {
+                        let _ = privacy_webview::clear_browsing_data(chrome, |_| {});
+                    }
+                    event_loop.exit();
+                }
+            }
+            BrowserEvent::Navigated { tab, url } => self.handle_navigated(tab, url),
+            BrowserEvent::PermissionsChecked(result) => {
+                if let Err(error) = result {
+                    self.error = Some(error);
+                    event_loop.exit();
+                    return;
+                }
+                // Mark completion before building the first page so a racing
+                // timeout cannot fire after revocation has already succeeded.
+                self.permission_completion.store(true, Ordering::SeqCst);
+                let active = self.tabs.active_id();
+                if let Err(error) = self.ensure_page(active) {
+                    self.error = Some(error);
+                    event_loop.exit();
+                    return;
+                }
+                self.permissions_ready = true;
+                #[cfg(windows)]
+                {
+                    let level = self
+                        .preferences
+                        .read()
+                        .map(|p| p.tracking_prevention)
+                        .unwrap_or(TrackingPrevention::Balanced);
+                    if let Some(chrome) = &self.chrome
+                        && let Err(error) =
+                            privacy_webview::apply_tracking_prevention(chrome, level)
+                    {
+                        eprintln!("Could not apply tracking prevention: {error}");
+                    }
+                }
+                self.sync_visibility();
+            }
+            BrowserEvent::PermissionsTimedOut => {
+                if permission_check_failed(self.permissions_ready, self.error.is_some()) {
+                    self.error = Some("Permission check timed out".to_string());
+                    event_loop.exit();
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::NavigationCompleted(event) => {
+                // NOT `apply_navigation` / `Navigated`. `navigation::` already
+                // `IsSuccess`, recorded `NavigationStarting`, `navigation_id`.
+                // Re-check current enabled generation + `starting_generation`
+                // + live `TabId` + `permissions_ready`. Queued old events no-op.
+                self.record_history(event);
+                self.push_nav_state();
+            }
+            #[cfg(windows)]
+            BrowserEvent::NavigationSafetyDisabled(event) => {
+                // Late notices for closed tabs are ignored here; the set is
+                // cleared on close and TabIds are never reused. Independent of
+                // history on/off: the warning must be visible either way.
+                if mark_history_safety_disabled(
+                    &self.tabs,
+                    &mut self.history_safety_disabled,
+                    event.tab,
+                ) {
+                    self.push_history();
+                }
+            }
+            #[cfg(debug_assertions)]
+            BrowserEvent::DevUiReload(target) => match target {
+                dev_ui::DevUiReload::Chrome => {
+                    if self.panel_mode != PanelMode::Closed {
+                        self.panel_mode = PanelMode::Closed;
+                        self.relayout();
+                    }
+                    if let Some(chrome) = &self.chrome
+                        && let Err(error) = chrome.reload()
+                    {
+                        eprintln!("Dev UI chrome reload failed: {error}");
+                    }
+                }
+                dev_ui::DevUiReload::StartPage => {
+                    self.reload_start_pages();
+                }
+            },
+            BrowserEvent::SleepSweep => {
+                if !self.permissions_ready {
+                    return;
+                }
+                let sleep_after_secs = self
+                    .preferences
+                    .read()
+                    .map(|prefs| prefs.sleep_after_secs)
+                    .unwrap_or(0);
+                let loaded: Vec<TabId> = self
+                    .pages
+                    .keys()
+                    .copied()
+                    .filter(|id| {
+                        !self.pinned_tabs.contains(id)
+                            && !self.audible_tabs.contains(id)
+                            && !self.suspended_tabs.contains(id)
+                    })
+                    .collect();
+                let due = tab_sleep::tabs_to_sleep(
+                    self.tabs.active_id(),
+                    &loaded,
+                    &self.last_active,
+                    Instant::now(),
+                    Duration::from_secs(sleep_after_secs),
+                );
+                self.sleep_tabs(&due);
+            }
+            BrowserEvent::TitleChanged { tab, title } => {
+                if !self.tabs.contains(tab) {
+                    return;
+                }
+                let on_start = self
+                    .tabs
+                    .get(tab)
+                    .is_some_and(|t| t.url() == START_PAGE_URL);
+                let clean = sanitize_tab_title(&title);
+                if on_start || clean.is_empty() {
+                    self.tab_titles.remove(&tab);
+                } else {
+                    self.tab_titles.insert(tab, clean);
+                }
+                self.push_tabs();
+                if tab == self.tabs.active_id() {
+                    self.sync_window_title();
+                }
+            }
+            BrowserEvent::PageLoadChanged { tab, loading } => {
+                if !self.tabs.contains(tab) {
+                    return;
+                }
+                if loading {
+                    self.loading_tabs.insert(tab);
+                    self.shield_blocked_counts.remove(&tab);
+                } else {
+                    self.loading_tabs.remove(&tab);
+                    #[cfg(windows)]
+                    if self.shield_enabled_flag.load(Ordering::Relaxed)
+                        && let Some(page) = self.pages.get(&tab)
+                        && let Some(tab_url) = self.tabs.get(tab).map(|t| t.url())
+                        && let Some(css) = self
+                            .shield_engine
+                            .read()
+                            .ok()
+                            .and_then(|e| e.cosmetic_css_for_url(tab_url))
+                    {
+                        shield_webview::inject_cosmetic_css(page, &css);
+                    }
+                }
+                self.push_tabs();
+                if tab == self.tabs.active_id() {
+                    self.push_loading();
+                    self.push_nav_state();
+                    self.push_shield();
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::ShieldBlocked { tab } => {
+                if !self.tabs.contains(tab) {
+                    return;
+                }
+                *self.shield_blocked_counts.entry(tab).or_insert(0) += 1;
+                self.shield_total_blocked = self.shield_total_blocked.saturating_add(1);
+                if tab == self.tabs.active_id() {
+                    let now = Instant::now();
+                    let due = self
+                        .last_shield_push
+                        .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(200));
+                    if due {
+                        self.last_shield_push = Some(now);
+                        self.push_shield();
+                    }
+                }
+            }
+            BrowserEvent::NewTabRequested(url) => {
+                if !self.permissions_ready {
+                    return;
+                }
+                match self.open_tab(&url) {
+                    Ok(()) => {
+                        self.set_status("");
+                        self.save_session();
+                    }
+                    Err(error) => {
+                        eprintln!("New-tab link failed: {error}");
+                        self.set_status("Could not open link in new tab");
+                    }
+                }
+            }
+            BrowserEvent::PopupBlocked => {
+                self.set_status("Popup blocked — enable New-tab links in Customize (Ctrl+,)");
+            }
+            BrowserEvent::DownloadBlocked => {
+                self.set_status("Download blocked — enable Downloads in Customize (Ctrl+,)");
+            }
+            BrowserEvent::DownloadStarted { id, filename, path } => {
+                self.downloads.insert(
+                    0,
+                    DownloadRecord {
+                        id,
+                        filename: filename.clone(),
+                        path,
+                        status: "downloading".to_string(),
+                    },
+                );
+                if self.downloads.len() > 50 {
+                    self.downloads.truncate(50);
+                }
+                self.push_downloads();
+                self.set_status(&format!("Downloading {filename}..."));
+            }
+            BrowserEvent::DownloadFinished {
+                id,
+                filename,
+                success,
+            } => {
+                let target = if let Some(id) = id {
+                    self.downloads.iter_mut().find(|d| d.id == id)
+                } else {
+                    self.downloads
+                        .iter_mut()
+                        .find(|d| d.filename == filename && d.status == "downloading")
+                };
+                if let Some(rec) = target {
+                    rec.status = if success { "completed" } else { "failed" }.to_string();
+                }
+                self.push_downloads();
+                if success {
+                    self.set_status(&format!("Downloaded {filename}"));
+                } else {
+                    self.set_status(&format!("Download failed: {filename}"));
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::Accelerator(action) => {
+                use accelerators::AcceleratorAction as A;
+                match action {
+                    A::NewTab => self.handle_command(r#"{"action":"add","value":""}"#),
+                    A::ReopenClosed => {
+                        self.handle_command(r#"{"action":"reopen_closed","value":""}"#)
+                    }
+                    A::NewPrivateTab => {
+                        self.handle_command(r#"{"action":"add_private","value":""}"#)
+                    }
+                    A::CloseActive => {
+                        let id = self.tabs.active_id().get();
+                        self.handle_command(&format!(
+                            "{{\"action\":\"close\",\"value\":\"{id}\"}}"
+                        ));
+                        self.focus_active_page();
+                    }
+                    A::FocusAddress => self.focus_address(),
+                    A::Reload => self.reload_active(),
+                    A::Back => self.back_active(),
+                    A::Forward => self.forward_active(),
+                    A::Home => self.navigate(HOME),
+                    A::CycleTab(delta) => {
+                        let len = self.tabs.len() as isize;
+                        if len >= 2 {
+                            let idx = self.tabs.active_index() as isize;
+                            let next_idx = (idx + delta).rem_euclid(len) as usize;
+                            if let Some(tab) = self.tabs.tab_at(next_idx) {
+                                let id = tab.id();
+                                if self.select_tab(id).is_ok() {
+                                    self.save_session();
+                                    self.focus_active_page();
+                                }
+                            }
+                        }
+                    }
+                    A::SelectTabIndex(idx) => {
+                        let target_idx = if idx == 8 {
+                            self.tabs.len().saturating_sub(1)
+                        } else {
+                            idx
+                        };
+                        if let Some(tab) = self.tabs.tab_at(target_idx) {
+                            let id = tab.id();
+                            if self.select_tab(id).is_ok() {
+                                self.save_session();
+                                self.focus_active_page();
+                            }
+                        }
+                    }
+                    A::ZoomIn => self.handle_command(r#"{"action":"zoom.in","value":""}"#),
+                    A::ZoomOut => self.handle_command(r#"{"action":"zoom.out","value":""}"#),
+                    A::ZoomReset => self.handle_command(r#"{"action":"zoom.reset","value":""}"#),
+                    A::ToggleFullscreen => self.set_fullscreen(!self.is_fullscreen),
+                    A::OpenDevTools => {
+                        if let Some(page) = self.pages.get(&self.tabs.active_id())
+                            && let Err(error) = fullscreen_webview::open_devtools(page)
+                        {
+                            self.set_status(&error);
+                        }
+                    }
+                    A::ToggleBookmarksBar => {
+                        let next = !self.current_show_bookmarks_bar();
+                        self.handle_command(&format!(
+                            "{{\"action\":\"prefs.set_bookmarks_bar\",\"value\":\"{next}\"}}"
+                        ));
+                    }
+                    A::TogglePanel(panel) => {
+                        if let Some(chrome) = &self.chrome {
+                            let _ = chrome.focus();
+                            let _ = chrome.evaluate_script(&format!(
+                                "window.togglePanelFromNative?.(\"{panel}\")"
+                            ));
+                        }
+                    }
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::AudioPlayingChanged { tab, playing } => {
+                if !self.tabs.contains(tab) {
+                    return;
+                }
+                if playing {
+                    self.audible_tabs.insert(tab);
+                } else {
+                    self.audible_tabs.remove(&tab);
+                }
+                self.push_tabs();
+            }
+            #[cfg(windows)]
+            BrowserEvent::FindCounts { tab, active, total } => {
+                if tab == self.tabs.active_id() {
+                    self.push_find_counts(active, total);
+                }
+            }
+            BrowserEvent::PermissionDenied { tab, origin, kind } => {
+                if tab == self.tabs.active_id() {
+                    self.set_status(&format!(
+                        "{} blocked for {origin} — manage in Customize (Ctrl+,)",
+                        kind.label()
+                    ));
+                }
+            }
+            BrowserEvent::ShieldListsUpdated(result) => match result {
+                Ok(rules) => {
+                    self.push_shield();
+                    self.push_preferences();
+                    self.set_status(&format!("Pulse Shield updated ({rules} rules active)"));
+                }
+                Err(error) => {
+                    self.set_status(&error);
+                }
+            },
+            #[cfg(windows)]
+            BrowserEvent::TabSuspended { tab, ok } => {
+                if !ok && self.suspended_tabs.remove(&tab) {
+                    self.push_tabs();
+                    self.push_performance();
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::FaviconChanged { tab, data_uri } => {
+                if !self.tabs.contains(tab) {
+                    return;
+                }
+                match data_uri {
+                    Some(uri) => {
+                        if let Some(url) = self.tabs.get(tab).map(|t| t.url())
+                            && let Ok(parsed) = Url::parse(url)
+                            && let Some(host) = parsed.host_str()
+                        {
+                            let key = host.to_ascii_lowercase();
+                            if self.host_favicons.len() < 256
+                                || self.host_favicons.contains_key(&key)
+                            {
+                                self.host_favicons.insert(key, uri.clone());
+                            }
+                        }
+                        self.tab_favicons.insert(tab, uri);
+                    }
+                    None => {
+                        self.tab_favicons.remove(&tab);
+                    }
+                }
+                self.push_tabs();
+                if self.current_show_bookmarks_bar() || self.panel_mode != PanelMode::Closed {
+                    self.push_bookmarks();
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::FullscreenChanged { tab, fullscreen } => {
+                if tab == self.tabs.active_id() {
+                    self.set_fullscreen(fullscreen);
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::BrowsingDataCleared(result) => match result {
+                Ok(()) => self.set_status("Cookies & site data cleared"),
+                Err(error) => self.set_status(&error),
+            },
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::CloseRequested => {
+                let clear_on_exit = self
+                    .preferences
+                    .read()
+                    .is_ok_and(|p| p.clear_cookies_on_exit);
+                #[cfg(windows)]
+                if clear_on_exit && let Some(chrome) = &self.chrome {
+                    let _ = privacy_webview::clear_browsing_data(chrome, |_| {});
+                }
+                event_loop.exit();
+            }
+            WindowEvent::Resized(_) => {
+                // `relayout` reads the window's current inner size; re-lay out
+                // chrome + every page, honoring panel state.
+                if self.window.is_some() {
+                    self.relayout();
+                    self.push_window_state();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Procedurally builds a 32x32 RGBA window/taskbar icon matching the Pulse
+/// black-steel + crimson diamond emblem (zero external crates or assets).
+fn build_pulse_window_icon() -> Option<Icon> {
+    const SIZE: u32 = 32;
+    let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let idx = ((y * SIZE + x) * 4) as usize;
+            let fx = x as f32 + 0.5;
+            let fy = y as f32 + 0.5;
+            // Rounded square background SDF.
+            let cx = (fx - 16.0).abs() - 10.0;
+            let cy = (fy - 16.0).abs() - 10.0;
+            let outer = (cx.max(0.0).hypot(cy.max(0.0))) + cx.max(cy).min(0.0) - 5.0;
+            if outer > 0.5 {
+                continue;
+            }
+            let bg_alpha = (0.5 - outer).clamp(0.0, 1.0);
+            let mut r = 15.0_f32;
+            let mut g = 17.0_f32;
+            let mut b = 21.0_f32;
+            // Subtle steel rim.
+            if outer > -1.3 {
+                r = 58.0;
+                g = 64.0;
+                b = 76.0;
+            }
+            // Crimson diamond ring.
+            let d = (fx - 16.0).abs() + (fy - 16.0).abs();
+            let ring = (d - 9.2).abs();
+            if ring < 1.8 {
+                let t = (1.0 - ring / 1.8).clamp(0.0, 1.0);
+                r = r + (255.0 - r) * t;
+                g = g + (77.0 - g) * t;
+                b = b + (95.0 - b) * t;
+            } else if d < 4.0 {
+                // Bright inner pulse core.
+                let t = (1.0 - d / 4.0).clamp(0.0, 1.0);
+                r = r + (255.0 - r) * t;
+                g = g + (120.0 - g) * t;
+                b = b + (132.0 - b) * t;
+            }
+            rgba[idx] = r.round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 1] = g.round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 2] = b.round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 3] = (bg_alpha * 255.0).round() as u8;
+        }
+    }
+    Icon::from_rgba(rgba, SIZE, SIZE).ok()
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if !is_allowed_page_url(HOME) {
+        return Err("HOME must be an allowed page URL without userinfo".into());
+    }
+    let event_loop = EventLoop::<BrowserEvent>::with_user_event().build()?;
+    let data_directory = std::env::var_os("LOCALAPPDATA")
+        .map(|base| PathBuf::from(base).join("Pulse Browser"))
+        .ok_or("LOCALAPPDATA is required to store browser data")?;
+    let mut session_path = Some(data_directory.join("session.json"));
+    let mut tabs = Tabs::new(HOME);
+    if let Some(path) = &session_path {
+        match session::load_session(path) {
+            Ok(saved) => {
+                tabs = tabs_from_restored(saved.tabs);
+                let _ = tabs.select_index(saved.active_index);
+            }
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                eprintln!("Could not restore session; keeping the existing file: {error}");
+                session_path = None;
+            }
+        }
+    }
+    // Bookmarks live beside session data, never in the trusted webview.
+    // `%LOCALAPPDATA%\Pulse Browser\bookmarks.json`. No initial save.
+    let bookmarks_path = data_directory.join("bookmarks.json");
+    let (bookmarks, bookmarks_writable, bookmarks_error) = load_startup_bookmarks(&bookmarks_path);
+    let speed_dial_bookmarks = Arc::new(RwLock::new(bookmarks.bookmarks.clone()));
+    // History path. No save on startup. Default OFF every launch. `navigation::`
+    // `history_generation` shared `Arc<AtomicU64>`, `0` disabled.
+    let history_path = data_directory.join("history.json");
+    let (history, history_writable, history_error) = load_startup_history(&history_path);
+    let preferences_path = data_directory.join("preferences.json");
+    let (preferences, preferences_writable, preferences_error) =
+        load_startup_preferences(&preferences_path);
+    let filters_path = data_directory.join("filters.txt");
+    let shield_engine = Arc::new(RwLock::new(ShieldEngine::load_from_dir(
+        &data_directory,
+        &filters_path,
+    )));
+    let site_permissions_path = data_directory.join("site_permissions.json");
+    let (site_permissions, site_permissions_writable, site_permissions_error) =
+        load_startup_site_permissions(&site_permissions_path);
+    let shield_enabled_flag = Arc::new(AtomicBool::new(preferences.shield_enabled));
+    let allow_new_tab_links_flag = Arc::new(AtomicBool::new(preferences.allow_new_tab_links));
+    let allow_downloads_flag = Arc::new(AtomicBool::new(preferences.allow_downloads));
+    let downloads_fallback_dir = data_directory.join("Downloads");
+    let mut last_active = HashMap::new();
+    last_active.insert(tabs.active_id(), Instant::now());
+    #[cfg(debug_assertions)]
+    let dev_ui = dev_ui::is_enabled().then(dev_ui::DevUiPaths::from_manifest_dir);
+    let mut app = App {
+        proxy: event_loop.create_proxy(),
+        window: None,
+        chrome: None,
+        tabs,
+        pages: HashMap::new(),
+        #[cfg(windows)]
+        navigation_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        shield_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        accelerator_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        audio_subscriptions: HashMap::new(),
+        favicon_subscriptions: HashMap::new(),
+        fullscreen_subscriptions: HashMap::new(),
+        shield_engine,
+        data_directory: data_directory.clone(),
+        filters_path,
+        site_permissions_path,
+        site_permissions: Arc::new(RwLock::new(site_permissions)),
+        site_permissions_writable,
+        site_permissions_error,
+        tab_current_urls: HashMap::new(),
+        pinned_tabs: HashSet::new(),
+        private_tabs: HashSet::new(),
+        audible_tabs: HashSet::new(),
+        muted_tabs: HashSet::new(),
+        downloads: Vec::new(),
+        next_download_id: Arc::new(AtomicU64::new(1)),
+        shield_enabled_flag,
+        allow_new_tab_links_flag,
+        allow_downloads_flag,
+        shield_blocked_counts: HashMap::new(),
+        shield_total_blocked: 0,
+        last_shield_push: None,
+        detected_importers: import::detect_installed_browsers()
+            .into_iter()
+            .map(|source| ImporterOption {
+                id: source.id(),
+                label: source.label(),
+            })
+            .collect(),
+        exit_requested: false,
+        downloads_fallback_dir,
+        session_path,
+        web_context: WebContext::new(Some(data_directory.join("WebView2"))),
+        permissions_ready: false,
+        permission_completion: Arc::new(AtomicBool::new(false)),
+        panel_mode: PanelMode::Closed,
+        history_enabled: false, // explicit opt-in every app launch
+        history_path,
+        history,
+        history_writable,
+        history_error,
+        history_generation: Arc::new(AtomicU64::new(0)),
+        history_safety_disabled: HashSet::new(),
+        bookmarks_path,
+        bookmarks,
+        bookmarks_writable,
+        bookmarks_error,
+        preferences_path,
+        preferences: Arc::new(RwLock::new(preferences)),
+        preferences_writable,
+        preferences_error,
+        last_active,
+        suspended_tabs: HashSet::new(),
+        closed_tabs: Vec::new(),
+        tab_titles: HashMap::new(),
+        tab_favicons: HashMap::new(),
+        host_favicons: HashMap::new(),
+        is_fullscreen: false,
+        loading_tabs: HashSet::new(),
+        tab_zooms: HashMap::new(),
+        speed_dial_bookmarks,
+        #[cfg(debug_assertions)]
+        dev_ui,
+        error: None,
+    };
+    event_loop.run_app(&mut app)?;
+    if let Some(error) = app.error {
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_navigation_is_limited_to_http_and_https() {
+        for url in ["https://example.com/", "http://localhost:3000/a"] {
+            assert!(is_page_url(url), "{url}");
+        }
+        for url in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "data:text/html,<h1>x</h1>",
+            "about:blank",
+            "ftp://example.com/",
+            "",
+        ] {
+            assert!(!is_page_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn page_urls_with_userinfo_are_rejected() {
+        // A userinfo prefix makes the address bar show an origin the page does
+        // not actually belong to, so it must never reach the tab model.
+        for url in [
+            "https://trusted.example@evil.example/",
+            "https://user:pass@example.com/",
+            "http://user@localhost:3000/",
+            "https://@example.com/",
+            "https://example.com@/",
+            "https://example.com@evil.example/",
+        ] {
+            assert!(!is_page_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn start_page_namespace_is_reserved_with_one_exact_exception() {
+        assert!(is_start_page_url(START_PAGE_URL));
+        assert!(is_allowed_page_url(START_PAGE_URL));
+        assert!(is_page_url(START_PAGE_URL));
+
+        for url in [
+            "pulse-home://localhost/",
+            "http://pulse-home.localhost/",
+            "https://pulse-home.localhost:443/",
+            "https://pulse-home.localhost:8443/",
+            "https://user@pulse-home.localhost/",
+            "https://user:pass@pulse-home.localhost/",
+            "https://pulse-home.localhost/index.html",
+            "https://pulse-home.localhost/?q=1",
+            "https://pulse-home.localhost/#fragment",
+            "https://pulse-home.localhost./",
+            "HTTPS://PULSE-HOME.LOCALHOST/",
+            "https://pulse-home.localhost@evil.example/",
+        ] {
+            assert!(!is_allowed_page_url(url), "{url}");
+            assert!(!is_recordable_page_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn reserved_start_namespace_rejects_raw_and_normalized_variants() {
+        for url in [
+            "https://pulse-home.localhost",
+            "https://pulse-home.localhost:443/",
+            "https://pulse-home.localhost:80/",
+            "http://pulse-home.localhost:80/",
+            "http://pulse-home.localhost:443/",
+            "https://pulse-home.localhost:8443/",
+            "https://pulse-home.localhost:080/",
+            "https://pulse-home.localhost:00080/",
+            "https://pulse-home.localhost:/",
+            "https://pulse-home.localhost.",
+            "https://pulse-home.localhost./",
+            "https://pulse-home.localhost。/",
+            "https://pulse-home.localhost%2E/",
+            "https://pulse-home.localhost%2e/",
+            "https://pulse-home.localhost/%2E",
+            "https://pulse-home.localhost/%2F",
+            "https://pulse-home.localhost/%2e%2e/",
+            "https://pulse-home.localhost/..",
+            "https://pulse-home.localhost//",
+            "https://pulse-home.localhost/evil/",
+            "https://pulse-home.localhost/index.html",
+            "https://pulse-home.localhost/?",
+            "https://pulse-home.localhost/#",
+            "https://pulse-home.localhost/?q=1",
+            "https://pulse-home.localhost/#fragment",
+            "https://pulse-home.localhost/%3F",
+            "https://pulse-home.localhost/%23",
+            "https://pulse-home.localhost/@evil",
+            "https://@pulse-home.localhost/",
+            "https://user@pulse-home.localhost/",
+            "https://user:pass@pulse-home.localhost/",
+            "https://evil@pulse-home.localhost/",
+            "https://pulse-home.localhost@evil@pulse-home.localhost/",
+            "https://pulse-home%2Elocalhost/",
+            "https://pulse-home%2elocalhost/",
+            "https://pulse-home.%6cocalhost/",
+            "https://pulse-home.local%68ost/",
+            "https://pulse-home。localhost/",
+            "https://pulse-home．localhost/",
+            "https://pulse-home｡localhost/",
+            "https://PULSE-HOME.LOCALHOST/",
+            "HTTPS://PULSE-HOME.LOCALHOST/",
+            "https://PULSE-HOME.localhost/",
+            "https:\\pulse-home.localhost\\",
+            "https:\\\\pulse-home.localhost\\",
+            "https://pulse-home\\localhost/",
+            "https://pulse-home.localhost\\",
+            "https://pulse-home.localhost\\evil",
+            "https://pulse-home.localhost\\@evil",
+            "https://pulse-home.localhost\\@pulse-home.localhost",
+            "https://pulse-home.localhost\\@evil\\@pulse-home.localhost",
+            "pulse-home://localhost/",
+            "pulse-home://localhost",
+            "pulse-home://pulse-home.localhost/",
+            "pulse-home:",
+        ] {
+            assert!(is_reserved_start_namespace(url), "{url}");
+            assert!(!is_allowed_page_url(url), "{url}");
+            assert!(!is_recordable_page_url(url), "{url}");
+        }
+        // Encoded separators in raw authority are rejected even if not `Url`-reserved.
+        for url in [
+            "https://pulse-home.localhost%2F/",
+            "https://pulse-home.localhost%5C/",
+            "https://pulse-home.localhost%2Fevil/",
+        ] {
+            assert!(!is_allowed_page_url(url), "{url}");
+            assert!(!is_recordable_page_url(url), "{url}");
+        }
+        assert!(is_allowed_page_url(START_PAGE_URL));
+        assert!(!is_recordable_page_url(START_PAGE_URL));
+    }
+
+    #[test]
+    fn unrelated_external_pulse_home_domains_are_not_rejected() {
+        for url in [
+            "https://pulse-home.localhost.evil/",
+            "https://pulse-home.localhost.evil.example/",
+            "https://pulse-home.other/",
+            "https://pulse-home.example/",
+            "http://pulse-home.example/",
+            "https://pulse-home.localhost.evil:8443/",
+            "https://example.com/pulse-home.localhost/",
+            "https://example.com/?next=https://pulse-home.localhost/",
+            "https://example.com/#pulse-home.localhost",
+        ] {
+            assert!(!is_reserved_start_namespace(url), "{url}");
+            assert!(is_allowed_page_url(url), "{url}");
+            assert!(is_recordable_page_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn explicit_default_port_is_rejected_before_url_normalization() {
+        let raw = "https://pulse-home.localhost:443/";
+        assert!(is_reserved_start_namespace(raw));
+        assert!(!is_start_page_url(raw));
+        // Url::parse would hide :443, which is why navigate rejects the raw
+        // input before resolution.
+        assert_eq!(
+            pulse_browser::resolve_address(raw),
+            Some(START_PAGE_URL.to_string())
+        );
+        assert!(!is_allowed_page_url(raw));
+    }
+
+    #[test]
+    fn obfuscated_bare_hosts_cannot_normalize_into_trusted_home() {
+        for raw in [
+            "pulse-home。localhost",
+            "pulse-home．localhost",
+            "pulse-home｡localhost",
+            "pulse-home%2elocalhost",
+            "pulse-home%2Elocalhost",
+        ] {
+            // Even if a future resolver normalization starts treating these as
+            // hosts, the raw-to-resolved guard must reject them. Today most of
+            // them fall through to search because they lack an ASCII dot.
+            assert_ne!(
+                pulse_browser::resolve_address(raw).as_deref(),
+                Some(START_PAGE_URL),
+                "{raw}"
+            );
+            assert!(!is_allowed_resolved_start(raw, START_PAGE_URL), "{raw}");
+        }
+        // Only the plain ASCII bare host is a legitimate address-bar shortcut.
+        assert!(is_allowed_resolved_start(
+            "pulse-home.localhost",
+            START_PAGE_URL
+        ));
+        assert!(is_allowed_resolved_start(
+            "PULSE-HOME.LOCALHOST",
+            START_PAGE_URL
+        ));
+    }
+
+    #[test]
+    fn resolved_start_guard_rejects_obfuscated_exact_home() {
+        for raw in [
+            "https://pulse-home.localhost:443/",
+            "https://pulse-home。localhost/",
+            "https:\\pulse-home.localhost/",
+            "https://pulse-home%2elocalhost/",
+        ] {
+            assert!(!is_allowed_resolved_start(raw, START_PAGE_URL), "{raw}");
+        }
+        assert!(is_allowed_resolved_start(START_PAGE_URL, START_PAGE_URL));
+        assert!(is_allowed_resolved_start(
+            "https://example.com/",
+            "https://example.com/"
+        ));
+    }
+
+    #[test]
+    fn internal_empty_add_opens_exact_home() {
+        // The internal new-tab action (empty command) may open the exact
+        // compile-time HOME.
+        assert!(add_command_allowed("", HOME));
+        assert!(add_command_allowed("", START_PAGE_URL));
+    }
+
+    #[test]
+    fn internal_empty_add_rejects_non_exact_home() {
+        // Only the exact HOME string is allowed on the internal path; any
+        // variant (trailing slash differences, other origins) is rejected.
+        for url in [
+            "https://pulse-home.localhost",
+            "https://pulse-home.localhost/index.html",
+            "https://example.com/",
+            "",
+            "https://pulse-home.localhost:443/",
+        ] {
+            assert!(!add_command_allowed("", url), "{url}");
+        }
+    }
+
+    #[test]
+    fn typed_add_keeps_raw_start_guard() {
+        // Typed addresses still go through the raw-to-resolved guard.
+        assert!(add_command_allowed("pulse-home.localhost", START_PAGE_URL));
+        assert!(add_command_allowed(START_PAGE_URL, START_PAGE_URL));
+        // Encoded / port-spoofed variants are still rejected.
+        for raw in [
+            "https://pulse-home.localhost:443/",
+            "https://pulse-home。localhost/",
+            "https:\\pulse-home.localhost/",
+            "https://pulse-home%2elocalhost/",
+            "pulse-home%2Elocalhost",
+        ] {
+            assert!(!add_command_allowed(raw, START_PAGE_URL), "{raw}");
+        }
+        // A non-reserved address is governed by the resolver guard (allowed
+        // when raw and resolved agree).
+        assert!(add_command_allowed(
+            "https://example.com/",
+            "https://example.com/"
+        ));
+    }
+
+    #[test]
+    fn redirect_targets_into_reserved_namespace_are_rejected() {
+        for final_url in [
+            "https://pulse-home.localhost/landed",
+            "http://pulse-home.localhost/",
+        ] {
+            assert!(!is_allowed_page_url(final_url), "{final_url}");
+            assert!(!is_recordable_page_url(final_url), "{final_url}");
+        }
+    }
+
+    #[test]
+    fn start_page_is_excluded_from_history_and_bookmarks() {
+        assert!(is_reserved_start_namespace(START_PAGE_URL));
+        assert!(!is_recordable_page_url(START_PAGE_URL));
+        assert!(is_allowed_page_url("https://example.com/"));
+        assert!(is_recordable_page_url("https://example.com/"));
+    }
+
+    #[test]
+    fn restored_tabs_keep_exact_home_and_legacy_urls() {
+        let tabs = tabs_from_restored(vec![
+            START_PAGE_URL.to_string(),
+            "https://duckduckgo.com/".to_string(),
+        ]);
+        let urls: Vec<&str> = tabs.iter().map(|tab| tab.url()).collect();
+        assert_eq!(urls, vec![START_PAGE_URL, "https://duckduckgo.com/"]);
+        assert_eq!(tabs.active_url(), START_PAGE_URL);
+    }
+
+    #[test]
+    fn start_page_is_not_a_trusted_chrome_origin() {
+        for url in [START_PAGE_URL, "https://pulse-home.localhost/index.html"] {
+            assert!(!is_chrome_origin(url), "{url}");
+            assert!(!is_chrome_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn restored_tabs_drop_unsafe_urls() {
+        let tabs = tabs_from_restored(vec![
+            "javascript:alert(1)".to_string(),
+            "https://user:pass@evil.example/".to_string(),
+            "https://safe.example/".to_string(),
+            "file:///etc/passwd".to_string(),
+            "https://second.example/".to_string(),
+        ]);
+
+        let urls: Vec<&str> = tabs.iter().map(|tab| tab.url()).collect();
+        assert_eq!(
+            urls,
+            vec!["https://safe.example/", "https://second.example/"]
+        );
+        assert_eq!(tabs.active_url(), "https://safe.example/");
+    }
+
+    #[test]
+    fn restored_tabs_fall_back_to_home_when_nothing_is_safe() {
+        let tabs = tabs_from_restored(vec!["javascript:alert(1)".to_string()]);
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs.active_url(), HOME);
+    }
+
+    #[test]
+    fn chrome_origin_accepts_only_the_trusted_hosts() {
+        for url in [
+            "pulse://localhost/",
+            "http://pulse.localhost/",
+            "http://pulse.localhost/index.html",
+        ] {
+            assert!(is_chrome_origin(url), "{url}");
+        }
+        for url in [
+            "https://pulse.localhost/",
+            "http://pulse.localhost:8080/",
+            "http://user@pulse.localhost/",
+            "http://pulse.localhost.evil.example/",
+            "https://example.com/",
+            "javascript:alert(1)",
+            "",
+        ] {
+            assert!(!is_chrome_origin(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn chrome_origin_rejects_raw_default_ports_encoded_and_userinfo_variants() {
+        // Windows/Wry actual source: pulse://localhost or http://pulse.localhost.
+        for url in [
+            "pulse://localhost",
+            "pulse://localhost/",
+            "pulse://localhost/index.html",
+            "http://pulse.localhost",
+            "http://pulse.localhost/",
+            "http://pulse.localhost/index.html",
+        ] {
+            assert!(is_chrome_origin(url), "{url}");
+        }
+        for url in [
+            "http://pulse.localhost:80",
+            "http://pulse.localhost:80/",
+            "http://pulse.localhost:080/",
+            "http://pulse.localhost:00080/",
+            "http://pulse.localhost:8080/",
+            "http://pulse.localhost:/",
+            "http://pulse.localhost:80@evil/",
+            "pulse://localhost:80",
+            "pulse://localhost:080/",
+            "http://pulse.localhost:443/",
+            "http://@pulse.localhost/",
+            "http://user@pulse.localhost/",
+            "http://user:pass@pulse.localhost/",
+            "http://evil@pulse.localhost/",
+            "http://pulse.localhost@evil/",
+            "http://pulse.localhost@evil@pulse.localhost/",
+            "http://pulse.localhost@evil@pulse.localhost@evil/",
+            "http://pulse%2Elocalhost/",
+            "http://pulse.localhost%2E/",
+            "http://pulse.localhost%40/",
+            "http://pulse.localhost%5C/",
+            "http://pulse.localhost%3A80/",
+            "http://pulse.localhost.",
+            "http://pulse.localhost。",
+            "http://pulse.localhost.。",
+            "http://PULSE.LOCALHOST/",
+            "HTTP://PULSE.LOCALHOST/",
+            "http://pulse.localhost\\",
+            "http://pulse.localhost\\@evil",
+            "http://pulse.localhost\\@pulse.localhost",
+            "http://pulse.localhost\\@evil\\@pulse.localhost",
+            "http://pulse.localhost?x=1",
+            "http://pulse.localhost/?",
+            "http://pulse.localhost/#",
+            "http://pulse.localhost/#fragment",
+            "http://pulse.localhost/?x=1#fragment",
+        ] {
+            assert!(!is_chrome_origin(url), "{url}");
+            assert!(!is_chrome_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn chrome_navigation_is_limited_to_its_root_document() {
+        assert!(is_chrome_url("http://pulse.localhost/"));
+        assert!(is_chrome_url("pulse://localhost/"));
+        assert!(!is_chrome_url("http://pulse.localhost/other"));
+        assert!(!is_chrome_url("http://pulse.localhost/%69ndex.html"));
+        assert!(!is_chrome_url("http://pulse.localhost/INDEX.HTML"));
+        assert!(!is_chrome_url("http://pulse.localhost/index.html/"));
+        assert!(!is_chrome_url("http://pulse.localhost/index.html?x=1"));
+        assert!(!is_chrome_url("http://pulse.localhost/index.html#x"));
+        assert!(!is_chrome_url("http://pulse.localhost/?x=1"));
+        assert!(!is_chrome_url("http://pulse.localhost/#x"));
+        assert!(!is_chrome_url("https://pulse.localhost/"));
+        assert!(!is_chrome_url("http://example.com/"));
+    }
+
+    #[test]
+    fn tab_ids_parse_only_unsigned_integers() {
+        assert_eq!(parse_tab_id("12"), Some(TabId::from_raw(12)));
+        assert_eq!(parse_tab_id(" 7 "), Some(TabId::from_raw(7)));
+        for value in ["", "-1", "1.5", "abc", "1 2"] {
+            assert_eq!(parse_tab_id(value), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn navigation_events_ignore_closed_tabs() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let first = tabs.active_id();
+        let second = tabs.add("https://b.example/");
+        assert!(tabs.close(second));
+
+        assert_eq!(
+            apply_navigation(&mut tabs, second, "https://late.example/"),
+            NavigationUpdate::Ignored
+        );
+        assert_eq!(tabs.active_id(), first);
+        assert_eq!(tabs.active_url(), "https://a.example/");
+        assert_eq!(tabs.len(), 1);
+    }
+
+    #[test]
+    fn navigation_events_update_only_the_addressed_tab() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let first = tabs.active_id();
+        let second = tabs.add("https://b.example/");
+
+        assert_eq!(
+            apply_navigation(&mut tabs, second, "https://b.example/next"),
+            NavigationUpdate::Background
+        );
+        assert_eq!(tabs.get(second).unwrap().url(), "https://b.example/next");
+        assert_eq!(tabs.active_url(), "https://a.example/");
+
+        assert_eq!(
+            apply_navigation(&mut tabs, first, "https://a.example/next"),
+            NavigationUpdate::Active
+        );
+        assert_eq!(tabs.active_url(), "https://a.example/next");
+
+        // Duplicate events are ignored instead of re-rendering the UI.
+        assert_eq!(
+            apply_navigation(&mut tabs, first, "https://a.example/next"),
+            NavigationUpdate::Ignored
+        );
+    }
+
+    #[test]
+    fn navigation_events_with_userinfo_are_ignored() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let first = tabs.active_id();
+
+        assert_eq!(
+            apply_navigation(&mut tabs, first, "https://trusted.example@evil.example/"),
+            NavigationUpdate::Ignored
+        );
+        assert_eq!(tabs.active_url(), "https://a.example/");
+    }
+
+    #[test]
+    fn failed_tab_creation_rollback_preserves_the_model() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let active = tabs.active_id();
+
+        // Mirrors `open_tab`: add first so the navigation handler has an id,
+        // then remove it when webview creation fails.
+        let pending = tabs.add("https://b.example/");
+        assert!(tabs.close(pending));
+
+        assert_eq!(tabs.active_id(), active);
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs.active_url(), "https://a.example/");
+        assert!(tabs.get(pending).is_none());
+    }
+
+    #[test]
+    fn permission_timeout_only_fails_while_pending() {
+        assert!(permission_check_failed(false, false));
+        assert!(!permission_check_failed(true, false));
+        assert!(!permission_check_failed(false, true));
+        assert!(!permission_check_failed(true, true));
+    }
+
+    #[test]
+    fn history_safety_disabled_state_and_races() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let first = tabs.active_id();
+        let second = tabs.add("https://b.example/");
+        let mut disabled = HashSet::new();
+
+        assert!(mark_history_safety_disabled(&tabs, &mut disabled, first));
+        // Duplicate notices are idempotent; other tabs are unaffected.
+        assert!(mark_history_safety_disabled(&tabs, &mut disabled, first));
+        assert!(history_safety_warning(&disabled, first));
+        assert!(!history_safety_warning(&disabled, second));
+        assert!(!history_completion_allowed(&tabs, &disabled, first));
+        assert!(history_completion_allowed(&tabs, &disabled, second));
+
+        // Consent toggles increment generation but must not clear safety state.
+        let generation = Arc::new(AtomicU64::new(1));
+        generation.fetch_add(1, Ordering::AcqRel);
+        assert_eq!(generation.load(Ordering::Acquire), 2);
+        assert!(!history_completion_allowed(&tabs, &disabled, first));
+
+        // Close clears state; a queued notice arriving after close is ignored.
+        assert!(tabs.close(first));
+        clear_history_safety_disabled(&mut disabled, first);
+        assert!(!history_safety_warning(&disabled, first));
+        assert!(!history_completion_allowed(&tabs, &disabled, first));
+        assert!(!mark_history_safety_disabled(&tabs, &mut disabled, first));
+        assert!(history_completion_allowed(&tabs, &disabled, second));
+    }
+
+    #[test]
+    fn parse_bookmark_target_normalizes_and_rejects_malformed() {
+        // Bare URL and {"url":...} both accepted; normalized http(s) only.
+        assert_eq!(
+            parse_bookmark_target(" https://example.com/ ").as_deref(),
+            Some("https://example.com/")
+        );
+        assert_eq!(
+            parse_bookmark_target(r#"{"url":"https://example.com/p"}"#).as_deref(),
+            Some("https://example.com/p")
+        );
+        assert_eq!(
+            parse_bookmark_target("http://localhost:18765/").as_deref(),
+            Some("http://localhost:18765/")
+        );
+        // Unsafe scheme, userinfo, malformed JSON, empty, oversized, non-URL.
+        assert!(parse_bookmark_target("javascript:alert(1)").is_none());
+        assert!(parse_bookmark_target("file:///etc/passwd").is_none());
+        assert!(parse_bookmark_target("https://user:pass@example.com/").is_none());
+        assert!(parse_bookmark_target("ftp://example.com/").is_none());
+        assert!(parse_bookmark_target("not-a-url").is_none());
+        assert!(parse_bookmark_target("").is_none());
+        assert!(parse_bookmark_target("{ not json").is_none());
+        assert!(parse_bookmark_target(r#"{"url":123}"#).is_none());
+        assert!(parse_bookmark_target(r#"{"nope":"https://example.com/"}"#).is_none());
+        assert!(parse_bookmark_target(&"a".repeat(MAX_BOOKMARK_TARGET_BYTES + 1)).is_none());
+    }
+
+    #[test]
+    fn bookmark_title_falls_back_to_hostname() {
+        assert_eq!(
+            bookmark_title("https://example.com/path?q=1", ""),
+            "example.com"
+        );
+        assert_eq!(bookmark_title("http://localhost:18765/", "  "), "localhost");
+        assert_eq!(
+            bookmark_title("https://example.com/", "My Title"),
+            "My Title"
+        );
+    }
+
+    #[test]
+    fn load_startup_bookmarks_notfound_is_empty_and_writable() {
+        let path = std::env::temp_dir().join(format!("pulse-bm-missing-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let (bookmarks, writable, error) = load_startup_bookmarks(&path);
+        assert!(bookmarks.is_empty());
+        assert!(writable);
+        assert!(error.is_none());
+    }
+
+    #[test]
+    fn load_startup_bookmarks_failure_disables_writes_and_preserves_file() {
+        let path = std::env::temp_dir().join(format!("pulse-bm-bad-{}", std::process::id()));
+        let original = "{ not valid json";
+        std::fs::write(&path, original).expect("write");
+        let (bookmarks, writable, error) = load_startup_bookmarks(&path);
+        assert!(bookmarks.is_empty());
+        assert!(!writable, "writes disabled on load failure");
+        assert!(error.is_some(), "visible error");
+        // Original file preserved, not rewritten.
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), original);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn load_startup_bookmarks_valid_loads_writable() {
+        let path = std::env::temp_dir().join(format!("pulse-bm-ok-{}", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"[{"url":"https://example.com/","title":"Example"}]"#,
+        )
+        .expect("write");
+        let (bookmarks, writable, error) = load_startup_bookmarks(&path);
+        assert_eq!(bookmarks.len(), 1);
+        assert!(writable);
+        assert!(error.is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn load_startup_preferences_notfound_is_default_and_writable() {
+        let path = std::env::temp_dir().join(format!("pulse-prefs-missing-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let (prefs, writable, error) = load_startup_preferences(&path);
+        assert_eq!(prefs, Preferences::default());
+        assert!(writable);
+        assert!(error.is_none());
+    }
+
+    #[test]
+    fn load_startup_preferences_failure_disables_writes_and_preserves_file() {
+        let path = std::env::temp_dir().join(format!("pulse-prefs-bad-{}", std::process::id()));
+        let original = "{ not valid json";
+        std::fs::write(&path, original).expect("write");
+        let (prefs, writable, error) = load_startup_preferences(&path);
+        assert_eq!(prefs, Preferences::default());
+        assert!(!writable, "writes disabled on load failure");
+        assert!(error.is_some(), "visible error");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), original);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn sanitize_download_filename_strips_traversal_and_invalid_chars() {
+        assert_eq!(
+            sanitize_download_filename(Path::new(r"C:\tmp\report:2026?.pdf")),
+            "report2026.pdf"
+        );
+        assert_eq!(sanitize_download_filename(Path::new("...")), "download.bin");
+        assert_eq!(
+            sanitize_download_filename(Path::new("archive.tar.gz")),
+            "archive.tar.gz"
+        );
+    }
+
+    #[test]
+    fn title_sanitization_and_zoom_clamping() {
+        assert_eq!(sanitize_tab_title("  Hello \n\t  Pulse  "), "Hello Pulse");
+        let long = "a".repeat(200);
+        assert_eq!(sanitize_tab_title(&long).len(), 120);
+        assert_eq!(clamp_zoom(1.0, ZOOM_STEP), 1.1);
+        assert_eq!(clamp_zoom(1.0, -ZOOM_STEP), 0.9);
+        assert_eq!(clamp_zoom(2.0, ZOOM_STEP), MAX_ZOOM);
+        assert_eq!(clamp_zoom(0.5, -ZOOM_STEP), MIN_ZOOM);
+    }
+
+    #[test]
+    fn closed_tabs_stack_is_lifo_bounded_and_safe() {
+        let mut stack = Vec::new();
+        push_closed_tab(&mut stack, "javascript:alert(1)");
+        assert!(stack.is_empty());
+        for i in 0..(MAX_CLOSED_TABS + 3) {
+            push_closed_tab(&mut stack, &format!("https://example.com/{i}"));
+        }
+        assert_eq!(stack.len(), MAX_CLOSED_TABS);
+        assert_eq!(
+            pop_closed_tab(&mut stack).as_deref(),
+            Some("https://example.com/22")
+        );
+        assert_eq!(
+            stack.first().map(String::as_str),
+            Some("https://example.com/3")
+        );
+    }
+
+    #[test]
+    fn load_startup_preferences_valid_loads_writable() {
+        let path = std::env::temp_dir().join(format!("pulse-prefs-ok-{}", std::process::id()));
+        std::fs::write(
+            &path,
+            r##"{"preset":"cyber-cyan","accent_override":"#22d3ee","density":"compact","glow":false,"sleep_after_secs":300}"##,
+        )
+        .expect("write");
+        let (prefs, writable, error) = load_startup_preferences(&path);
+        assert_eq!(prefs.preset, ThemePreset::CyberCyan);
+        assert_eq!(prefs.accent_override.as_deref(), Some("#22d3ee"));
+        assert_eq!(prefs.density, Density::Compact);
+        assert!(!prefs.glow);
+        assert_eq!(prefs.sleep_after_secs, 300);
+        assert!(writable);
+        assert!(error.is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn bounds_closed_matches_toolbar() {
+        assert_eq!(
+            chrome_height(1000, false, PanelMode::Closed),
+            TOOLBAR_HEIGHT
+        );
+        assert_eq!(
+            page_height(1000, false, PanelMode::Closed),
+            1000 - TOOLBAR_HEIGHT
+        );
+        assert_eq!(
+            chrome_height(1000, true, PanelMode::Closed),
+            TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT
+        );
+        assert_eq!(
+            page_height(1000, true, PanelMode::Closed),
+            1000 - TOOLBAR_HEIGHT - BOOKMARKS_BAR_HEIGHT
+        );
+        // Closed panel keeps page webviews directly below the toolbar.
+        assert_eq!(page_height(TOOLBAR_HEIGHT + 1, false, PanelMode::Closed), 1);
+    }
+
+    #[test]
+    fn bounds_compact_panel_uses_compact_height_and_clamps() {
+        assert_eq!(
+            chrome_height(1000, false, PanelMode::Compact),
+            TOOLBAR_HEIGHT + COMPACT_PANEL_HEIGHT
+        );
+        assert_eq!(
+            page_height(1000, false, PanelMode::Compact),
+            1000 - TOOLBAR_HEIGHT - COMPACT_PANEL_HEIGHT
+        );
+        let tight = TOOLBAR_HEIGHT + MIN_PAGE_HEIGHT + 20;
+        assert_eq!(
+            chrome_height(tight, false, PanelMode::Compact),
+            TOOLBAR_HEIGHT + 20
+        );
+        assert_eq!(
+            page_height(tight, false, PanelMode::Compact),
+            MIN_PAGE_HEIGHT
+        );
+    }
+
+    #[test]
+    fn bounds_panel_open_expands_chrome_and_moves_pages() {
+        assert_eq!(
+            chrome_height(1000, false, PanelMode::Open),
+            TOOLBAR_HEIGHT + PANEL_HEIGHT
+        );
+        assert_eq!(
+            page_height(1000, false, PanelMode::Open),
+            1000 - TOOLBAR_HEIGHT - PANEL_HEIGHT
+        );
+        // Page top == chrome height: no clipping, no overlap.
+        let chrome = chrome_bounds(1000, 1000, LayoutMode::Top, false, PanelMode::Open);
+        let page = page_bounds(1000, 1000, LayoutMode::Top, false, PanelMode::Open);
+        assert_eq!(
+            page_height(1000, false, PanelMode::Open),
+            page.size.to_logical::<u32>(1.0).height
+        );
+        assert_eq!(page.size.to_logical::<u32>(1.0).width, 1000);
+        assert_eq!(chrome.size.to_logical::<u32>(1.0).width, 1000);
+    }
+
+    #[test]
+    fn bounds_panel_height_is_clamped_for_small_viewport() {
+        // Minimum window keeps a usable page even with the panel open.
+        assert_eq!(
+            chrome_height(MIN_INNER_HEIGHT, false, PanelMode::Open),
+            TOOLBAR_HEIGHT + PANEL_HEIGHT
+        );
+        assert_eq!(
+            page_height(MIN_INNER_HEIGHT, false, PanelMode::Open),
+            MIN_PAGE_HEIGHT
+        );
+        // Too small for any panel: no extra chrome, never negative.
+        let tight = TOOLBAR_HEIGHT + MIN_PAGE_HEIGHT;
+        assert_eq!(chrome_height(tight, false, PanelMode::Open), TOOLBAR_HEIGHT);
+        assert_eq!(page_height(tight, false, PanelMode::Open), MIN_PAGE_HEIGHT);
+        assert_eq!(chrome_height(0, false, PanelMode::Open), TOOLBAR_HEIGHT);
+        assert_eq!(page_height(0, false, PanelMode::Open), 1);
+    }
+
+    #[test]
+    fn bounds_sidebar_sizes_and_clamps_without_overlap() {
+        let chrome_closed = chrome_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed);
+        let page_closed = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed);
+        assert_eq!(
+            chrome_closed.size.to_logical::<u32>(1.0).width,
+            SIDEBAR_WIDTH
+        );
+        assert_eq!(page_closed.position.to_logical::<u32>(1.0).x, SIDEBAR_WIDTH);
+        assert_eq!(
+            page_closed.size.to_logical::<u32>(1.0).width,
+            1200 - SIDEBAR_WIDTH
+        );
+
+        let chrome_open = chrome_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Open);
+        let page_open = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Open);
+        assert_eq!(
+            chrome_open.size.to_logical::<u32>(1.0).width,
+            SIDEBAR_PANEL_WIDTH
+        );
+        assert_eq!(
+            page_open.position.to_logical::<u32>(1.0).x,
+            SIDEBAR_PANEL_WIDTH
+        );
+        assert_eq!(
+            page_open.size.to_logical::<u32>(1.0).width,
+            1200 - SIDEBAR_PANEL_WIDTH
+        );
+
+        // At minimum width (560px), open sidebar clamps so page keeps MIN_PAGE_WIDTH (300px).
+        let chrome_min = chrome_bounds(MIN_WIDTH, 800, LayoutMode::Sidebar, false, PanelMode::Open);
+        let page_min = page_bounds(MIN_WIDTH, 800, LayoutMode::Sidebar, false, PanelMode::Open);
+        assert_eq!(
+            chrome_min.size.to_logical::<u32>(1.0).width,
+            MIN_WIDTH - MIN_PAGE_WIDTH
+        );
+        assert_eq!(page_min.size.to_logical::<u32>(1.0).width, MIN_PAGE_WIDTH);
+        assert_eq!(
+            chrome_bounds(0, 800, LayoutMode::Sidebar, false, PanelMode::Closed)
+                .size
+                .to_logical::<u32>(1.0)
+                .width,
+            1
+        );
+    }
+
+    #[test]
+    fn bounds_never_overlap_and_width_is_positive() {
+        for height in [
+            0,
+            1,
+            50,
+            TOOLBAR_HEIGHT,
+            TOOLBAR_HEIGHT + 1,
+            MIN_INNER_HEIGHT,
+            4000,
+        ] {
+            for bar in [false, true] {
+                for mode in [PanelMode::Closed, PanelMode::Compact, PanelMode::Open] {
+                    let c = chrome_height(height, bar, mode);
+                    let p = page_height(height, bar, mode);
+                    assert!(c + p >= height, "no gap: {height} {bar} {mode:?}");
+                    assert!(p >= 1);
+                }
+            }
+        }
+        assert_eq!(
+            chrome_bounds(0, 1000, LayoutMode::Top, false, PanelMode::Closed)
+                .size
+                .to_logical::<u32>(1.0)
+                .width,
+            1
+        );
+        assert_eq!(
+            page_bounds(0, 1000, LayoutMode::Top, false, PanelMode::Closed)
+                .size
+                .to_logical::<u32>(1.0)
+                .width,
+            1
+        );
+    }
+}

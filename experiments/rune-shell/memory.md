@@ -1,0 +1,262 @@
+## 2026-12-05 - Download destination prototype QUARANTINED (UNSAFE FOR INTEGRATION)
+
+- **What**: Added `experiments/rune-shell/downloads-destination-gate/` (isolated crate, own workspace, `#![forbid(unsafe_code)]`, no COM/WebView2/UI/network/download enabling). Prototype only — NOT wired.
+- **Independent review blockers (not fixed)**: predictable unowned temp path; hardlink source provenance/inode sharing; junction/symlink/reparse swaps; partial-commit misleading outcome (hard_link success + remove-temp failure returns Err but final exists/temp remains); auto-rename without exact user consent; Windows filename validation gaps; TOCTOU; no atomic no-overwrite guarantee. Canonicalize/random alone not claimed as fix.
+- **Action**: Quarantined. Public docs/API marked UNSAFE FOR INTEGRATION (logical security). Misleading safety claims removed. Added deterministic regression tests for auto-rename-without-consent and partial-commit outcome (remove-failure seam).
+- **Evidence (Windows, local)**: Rust `std::fs::rename` overwrites existing destination (empirically verified); `std::fs::hard_link` fails with `AlreadyExists` (empirically verified). `cargo test` in `downloads-destination-gate` => 14 passed, 0 failed (isolated temp dirs).
+- **Status**: not wired, no UI, no download enablement, no runtime/WebView2 validation.
+
+## 2026-12-04 - Isolated Win32 desktop history selftest (real WebView2, consent+redirect races)
+
+- **What**: Added opt-in `RUNE_SHELL_HISTORY_SELFTEST=1` (default off) in `experiments/rune-shell/src/main.rs` with local loopback delayed-redirect fixture (no remote pages/scripts, no global input/focus stealing). Added isolated harness test `experiments/rune-shell/tests/isolated_history_selftest.rs` (new Win32 desktop, scratch profile, job-object cleanup, no SwitchDesktop/SetForegroundWindow). Two bounded runs on debug exe.
+- **Real evidence (default case, isolated desktop, ok=true)**: `default_off=true`, `default_off_no_record=true` (off nav loaded, server saw `/?q=off`, count 0->0), `on_record_query_no_fragment=true` (`on_entries=["http://127.0.0.1:59416/?q=secret"]`, `fragment_present=false`), `race1_ok=true` (off->on during navigation: request started, nav loaded, count 1->1), `race2_ok=true` (on->off->on while in flight: request started, nav loaded, count 1->1). On-disk history: `{"entries":[{"id":1,"url":"http://127.0.0.1:59416/?q=secret","visited_at":1796365457}],"next_id":2}`.
+- **Real evidence (corrupt case, isolated desktop, ok=true)**: pre-seeded `{ not valid json`; `corrupt_preserved=true`, `writes_disabled=true`, `error_visible=true`, `count=0`, file preserved byte-for-byte.
+- **Restart off**: verified as default-off-on-launch in both isolated runs (`default_off=true`); history consent is not persisted across launch by design. No two-process enable-then-restart run performed.
+- **Limits**: no broad test suite; no release build; no GUI pixel claims; WebView2 page pixels unverified in PrintWindow captures (not used here). Focus unchanged in harness checks.
+- **Files**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/tests/isolated_history_selftest.rs`, `experiments/rune-shell/tests/isolated_win32_desktop_smoke.rs` (env cleanup list).
+
+## 2026-12-04 - History save-failure policy enforced (both sides)
+
+- **What**: Fixed production/Rune mismatch: on history save failure (record/remove/clear), both now disable future history writes (`history_writable=false`), set persistent visible error/status, do not commit in-memory state, and preserve existing file (store temp+rename). Recording remains safely blocked while writes disabled.
+- **Tests**: strengthened `history_write_failure_reports_clearly_and_preserves_existing_data` to assert disabled-writes + persistent error; deterministic, no Windows rename atomicity assumption.
+- **Verification**: `cargo check --bin pulse-browser` PASS; `cargo test history_` PASS (7).
+
+## 2026-12-04 - Audit fixes (production bin check, safety cleanup, write-failure test)
+
+- **Production check fix**: `src/navigation.rs` generic refactor broke `cargo check --bin pulse-browser` (bin compiled navigation module without `crate::tabs`). Added a small `mod tabs { pub use pulse_browser::tabs::TabId; }` stub in `src/main.rs` so bin/lib/navigation-gate contexts resolve `crate::tabs::TabId` without weakening the proven tracker.
+- **rune-shell close_tabs_to_right**: removed closed tab IDs from `history_safety_disabled` (stale ID leak) and extended `close_tabs_to_right` test to assert cleanup.
+- **History write failure**: verified `src/history.rs` save path is temp+rename and preserves original on ordinary write errors; no production doc mismatch fix needed. Added portable focused test `history_write_failure_reports_clearly_and_preserves_existing_data` (parent-is-file failure, no commit on failed save, no Windows atomicity assumption).
+- **Verification**: `cargo check --bin pulse-browser` PASS; `cargo check` (rune-shell) PASS; `cargo test history_` PASS (7); `cargo test close_tabs_to_right` PASS (1). No GUI/global input/release overwrite.
+
+## 2026-12-04 - Familiar browser history (opt-in, proven tracker, side panel)
+
+- **What**: Added opt-in familiar browser history to rune-shell. History is OFF by default every launch (no persistence of enabled state across launch). Recording uses the proven production `NavigationTracker`/store reused via `#[path]`/navigation-gate (same tracker logic; no weaker copy): only `NavigationStarting -> NavigationCompleted(IsSuccess)` with original consent generation snapshot per navigation ID (including redirects), no Wry Finished/source trust, fail-closed on unsafe/unprovable mapping. Safety cutoff is surfaced to the user and blocks recording for that tab.
+- **Store/path**: Reused `src/history.rs` unchanged in behavior (query retained, fragment removed, http/https only, no userinfo, watermark preserved on clear). Separate RuneShell user data path: `%LOCALAPPDATA%\RuneShell\UserData\history.json` by default, `RUNE_SHELL_HISTORY` override. Corrupt/unreadable files preserved byte-for-byte; writes disabled; no automatic migration/delete.
+- **UI**: Native Rune right-side History panel (mutually exclusive with actions/privacy) with honest disclosure (not private, opt-in, query kept/fragment removed), enable/disable, clear, per-entry open/delete. Open/delete/clear use membership revalidation / fail-closed URL validation; open navigates through normal allowed-navigation path. Privacy panel discloses history path and has Open history folder button.
+- **Safety**: No remote IPC, no injected scripts, no release overwrite, no GUI focus stealing, no global keys. Permission gate preserved. Navigation-gate now exposes proven tracker; simple load-error status registration kept for honest UI error display (not used for history recording).
+- **Tests/build**: `cargo check` PASS. Focused tests PASS: `history_opt_in_off_by_default_and_no_record_when_disabled`, `history_consent_race_off_on_off_rejects_stale_generations`, `history_uses_proven_tracker_generation_snapshot_across_redirects`, `history_persistence_corrupt_file_preserved_and_writes_disabled`, `history_open_delete_clear_and_membership_revalidation`, `history_safety_cutoff_marks_tab_and_blocks_recording` (6 passed).
+- **Limits/non-claims**: No real GUI/WebView2 runtime validation; no visual screenshot. Rune-shell crate changed from `#![forbid(unsafe_code)]` to `#![deny(unsafe_code)]` to allow edition-2024 test env-var adjustments under `#[allow(unsafe_code)]` in tests only; production code remains unsafe-free. Existing full rune-shell test suite not fully re-run in this pass.
+
+# rune-shell memory
+
+## 2026-12-05 - Download deny groundwork (Wry patch + native single-owner cancel, no enablement)
+
+- **What**: Audited local Wry 0.58.2 WebView2 download path. Default Wry sets allow-all `download_started_handler` and registers DownloadStarting when handlers are present (after initial nav in build). No upstream opt-out.
+- **Patch**: Vendored `experiments/rune-shell/vendor/wry-0.58.2/` (licenses preserved) with minimal local change: `download_starting_registration_suppressed` (default false) + builder method; webview2 skips DownloadStarting registration only when true. Wired via rune-shell `[patch.crates-io]` only; Cargo registry untouched; default behavior unchanged.
+- **Native gate**: Added `experiments/rune-shell/downloads-native-gate/` (COM isolated). Registers single-owner DownloadStarting handler that always cancels (Cancel+Handled best effort), no file writes/UI/allow path. Compile-checked.
+- **Rune-shell wiring**: Optional env `RUNE_SHELL_EXPERIMENTAL_NATIVE_DOWNLOAD_CANCEL=1` only. Experimental path builds with no initial URL, suppresses Wry DownloadStarting registration, registers native cancel before first nav, then loads `about:blank`; errors fail closed. Default path unchanged (Wry explicit deny handler + existing blocked status).
+- **Verification**: `cargo test` in `downloads-gate` PASS (26). `cargo check` in `downloads-native-gate` PASS. `cargo check` in `experiments/rune-shell` PASS (dev profile). No GUI/WebView2 runtime verification, no release build, no global input/focus stealing.
+- **Limits**: Experimental native path not runtime-verified; no "Download blocked" status callback in that path; no download UI/save/enablement; Wry registration-order window remains an upstream fact (initial nav is internal blank in default path).
+
+## 2026-12-04 - Tab/bookmark chrome polish (Opera-GX-inspired ergonomics, Rune Kit)
+
+- **What**: Polished rune-shell tab strip and bookmarks bar. Tabs are bounded (200px max, no full-window stretch) with flex-shrinking/truncating title text and the close button anchored to the right edge of each tab (hit target >=24x20, accessible label/keyboard semantics preserved). Bookmarks bar is compact/unobtrusive: bookmark toggle replaced with a compact star/filled-star IconButton (`bookmarks/add`, same handler/disabled semantics/accessible label); chips have no heavy outlines and no invented favicons/remote assets; each chip keeps a compact borderless keyboard-focusable labeled remove control (`bookmark/{index}/remove`) instead of a prominent persistent x button (chosen alternative: compact remove control; no WebView2-layered context menu added). Local start page hint updated to match star toggle.
+- **Why**: User-requested Rune Kit UI ergonomics pass: Opera-GX-inspired compactness, clear tab close affordance, unobtrusive bookmarks, accessibility preserved.
+- **Where**: `experiments/rune-shell/src/main.rs` (tab strip view, bookmarks bar view, local page hint), `experiments/rune-shell/README.md`, root `memory.md`.
+- **Preserved**: no remote IPC/scripts/unsafe; fail-closed nav/download/popup/permission/session gates unchanged; bookmark data/path/validation/save semantics unchanged; no data loss; all controls preserved; narrow width behavior preserved; no GUI foreground/global input; no release overwrite.
+- **Verification**: `cargo check` PASS (dev). Focused headless tree tests PASS: `tab_strip_single_tab_is_bounded_and_address_is_focusable`, `chrome_accessibility_semantics_and_hit_targets`, `many_tabs_render_in_a_horizontal_scroller`, `bookmark_toggle_marks_current_page_and_removes_without_duplicates`, `address_bar_click_focuses_and_allows_editing_headless`. No real GUI/WebView2 window launched; no pixel screenshot captured by the agent (image read not supported by current model; artifact exists at `experiments/rune-shell/artifacts/pulse-browser-home.png`).
+- **Limits/non-claims**: No real GUI visual verification; no broad test suite; no production parity. Context-menu bookmark removal not implemented (compact remove control chosen instead to avoid WebView2 layering/keyboard-reachability risk).
+
+## 2026-12-03 - Settings & privacy menu discoverability polish
+
+- **What**: Improved the rune-shell right-side actions menu and privacy panel for discoverability/usability. Actions menu now has clear section labels (**ZOOM**, **TABS**, **SETTINGS**) and the privacy entry is renamed to **Settings & privacy** (same key `toolbar/privacy`, same handler, expanded semantics preserved). The privacy panel title is now **Settings & privacy** and content is organized into clear sections (**PRIVACY STATUS**, **DATA LOCATIONS**, **NOTES**) while preserving all existing honest claims, actual data-path disclosure, and non-destructive open-folder buttons.
+- **Why**: Practical usability improvement requested: cleaner settings/menu discoverability with real existing features; no placeholder/fake features.
+- **Where**: `experiments/rune-shell/src/main.rs` (actions menu view, privacy panel view, toggle status text), `experiments/rune-shell/README.md`, root `memory.md`.
+- **Preserved**: side-panel WebView2 geometry/inset behavior unchanged; no remote IPC; no injected scripts; no unsafe added; fail-closed nav/download/popup/permission gates unchanged; session/bookmarks/profile data behavior unchanged; accessibility roles/labels/disabled/expanded semantics preserved; Escape closes panel; no release overwrite; production Pulse untouched.
+- **Verification**: Focused headless debug tests PASS (no GUI, no release build): `privacy_panel_toggle_renders_and_toggles_state`, `privacy_panel_copy_is_honest_and_complete`, `privacy_panel_discloses_actual_paths_and_open_folder_is_safe`, `privacy_panel_renders_open_folder_buttons`, `actions_menu_is_side_panel_without_vertical_pushdown`, `chrome_accessibility_semantics_and_hit_targets`, `escape_closes_side_panel_without_stealing_when_closed`.
+- **Limits/non-claims**: No real GUI/WebView2 pixel verification; no broad test suite; no production parity.
+
+## 2026-12-03 - Ctrl+W sound/focus hardening (evidence-backed, no runtime sound claim)
+
+- **What**: Investigated Ctrl+W/accelerator/Rune focus paths. Added `accelerator_gate::focus_webview()` (Windows): best-effort `SetFocus` on the WebView2 controller parent HWND (Wry container; its WM_SETFOCUS forwards to the WebView2 child) plus `MoveFocus(PROGRAMMATIC)` fallback. Added `focus_webview_best_effort()` in main and used it for user-intent tab add/select/active-close focus restoration. Made close focus-safe: `close_tab` takes `restore_webview_focus`; Rune-chrome mouse close does not steal focus to webview; keyboard shortcut close restores webview focus only when dispatched from WebView2 accelerator path (`from_webview=true`), not when consumed by Rune on_key_capture.
+- **Why**: User report: Ctrl+W Windows sound and focus after closing tabs. Evidence: for child webviews Wry does not attach parent WM_SETFOCUS forwarding; after destroying a focused webview Win32 focus can fall back to Rune parent, and `MoveFocus` alone may not restore Win32 keyboard focus. Rune on_key_capture and accelerator gate already consume matched shortcuts/repeats and set handled before dispatch.
+- **Where**: `experiments/rune-shell/accelerator-gate/src/lib.rs`, `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, root `memory.md`.
+- **Preserved**: no remote IPC/scripts; no unsafe in rune-shell; fail-closed gates unchanged; no global hooks/system sound changes; no release overwrite; production Pulse untouched.
+- **Verification**: `cargo check` (dev) PASS. `cargo test` (headless, no GUI/windows/global input) PASS — **69 passed, 0 failed** (+ 1 isolated desktop smoke test passed). Focused: shortcut/close/tab_cycling/address focus tests pass.
+- **Limits/non-claims**: **No claim that Windows Ctrl+W sound/ding is fixed in real runtime** - no GUI runtime verification in this environment. Browser accelerator keys remain enabled by Wry default (tradeoff previously documented). Focus behavior is best-effort and OS/WebView2-runtime dependent; real Windows focus behavior after close not GUI-verified.
+
+## 2026-12-03 - Actions/privacy menu: true right-side panel (no full-width blank band)
+
+- **What**: Replaced the full-width actions/privacy reserved chrome bands with mutually exclusive compact **right-side Rune panels**. When open, `child_bounds_raw` reduces WebView2 width by a clamped right inset (`SIDE_PANEL_WIDTH=320`, min WebView width preserved) while keeping Y/chrome top constant (`CHROME_TOP`). The panel renders in a Rune bottom-row column beside the WebView area; it is never hidden under the child HWND (no overlay-over-child). Privacy panel uses the same side-panel treatment. Escape closes an open panel (Rune key capture + WebView2 accelerator path, consumed only when panel open). `sync_panel_open_flag` keeps accelerator decide in sync.
+- **Why**: User reported huge full-width blank band and page pushed down when menu opened; requested true compact dropdown/side panel with page visible on left.
+- **Where**: `experiments/rune-shell/src/main.rs` (layout constants/helpers, `side_panel_inset_logical`, `child_bounds_raw` right inset, `relayout`, `build_tab_webview` inset, view compose bottom row, actions/privacy panel rendering, Escape handling, tests), `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`.
+- **Preserved**: no remote IPC/scripts; no unsafe added in rune-shell; fail-closed nav/download/popup/permission gates unchanged; existing keys/labels/handlers preserved; tab switching/relayout preserved; privacy data paths/open-folder behavior preserved; no release overwrite; production Pulse untouched.
+- **Verification**: `cargo check` (dev) PASS. `cargo test` (headless, no GUI/windows/global input) PASS — **69 passed, 0 failed**. New/updated tests: `actions_menu_is_side_panel_without_vertical_pushdown`, `escape_closes_side_panel_without_stealing_when_closed`, `privacy_panel_toggle_renders_and_toggles_state` updated for side-panel semantics.
+- **Tradeoffs / limits**: Side-by-side resize (option B), not a separate native overlay window (option A) — chosen for robustness with WebView2 child HWND layering. Real GUI visual behavior, native focus feel with WebView2 child, and Windows-specific accessibility tree behavior not screenshot-verified in this headless environment. No screenshot claimed.
+
+## 2026-12-03 - Tab/address UI fixes, white-flash mitigation, sound investigation
+
+- **What**: Fixed evidence-backed rune-shell UI/functional defects in `src/main.rs`: tab chip no longer expands to full strip width (fixed `w(200.0)`, row layout, close button kept adjacent to label); tab close and bookmark remove buttons restyled with dark/red aesthetic (bounded hit target >=24x20 preserved); address input marked `focusable(true)` for mouse focus/edit path; added `with_background_color((8,9,11,255))` on Wry WebViewBuilder to set WebView2 default background (code-evidenced white-flash mitigation). Added focused headless test `tab_strip_single_tab_is_bounded_and_address_is_focusable`.
+- **Why**: User-reported defects: single tab expanding full width with close far away, ugly tab X/buttons, address not click/editable without Ctrl+L, white rectangle flash on open, Windows sound on close.
+- **Where**: `experiments/rune-shell/src/main.rs` (tab strip view, bookmark chip remove, address text_input focusable, webview builder background color, new headless test), `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`.
+- **Preserved**: no remote IPC/scripts; no unsafe; fail-closed nav/download/popup/permission gates unchanged; session/bookmarks persistence semantics unchanged; no global system sound silencing; no release overwrite; production Pulse untouched.
+- **Verification**: `cargo test` in `experiments/rune-shell` (debug) PASS — **63 passed, 0 failed** at that time. Focused tests: `tab_strip_single_tab_is_bounded_and_address_is_focusable`, `chrome_accessibility_semantics_and_hit_targets`. No real GUI/WebView2 window launched; no visible-window/global-input tests.
+- **Unresolved / not GUI-verified**: **Windows close sound** — investigated code paths: Rune `on_key_capture` consumes matched shortcuts; WebView2 `AcceleratorKeyPressed` sets handled before dispatch; last-tab close is disabled/non-focusable. No Rust/Wry code path found that explicitly emits MessageBeep. Actual Windows GUI sound reproduction not verified in this headless environment; not globally silenced. **White flash** — `with_background_color` maps to WebView2 `DefaultBackgroundColor` in Wry 0.58.2 (source-verified), but visual flash reduction not confirmed by real GUI capture here. **Address mouse click** — headless Runtime test `address_bar_click_focuses_and_allows_editing_headless` now proves mouse click focuses the actual address field and IME commit + Backspace edit it (not just `focusable=true`). Rune text-input hit path inspected (`textbox_input` -> `input_down` -> `Action::Focus` -> `focus_input`); WebView2 child is positioned below chrome via `effective_chrome_top`. Real Windows focus/IME/native HWND behavior not GUI-verified here.
+
+## 2026-12-03 - Privacy panel: actual data paths disclosed + safe open-folder buttons
+
+- **What**: Enhanced the native privacy/status panel to clearly disclose actual persistent browser data paths for the current run: shared persistent WebView2 profile folder, session file (URLs only), and bookmarks file (URLs only). Added non-destructive native "Open profile/session/bookmarks folder" buttons (Windows Explorer, known app-owned paths only, no shell interpolation, no deletion/clearing). Buttons report honest status on failure; profile button disabled until profile dir is resolved; folder open is only supported on Windows in this experiment.
+- **Why**: Practical, user-facing, non-destructive settings/UX requested: users can see where persistent data lives and reveal those known folders without deleting/clearing data or using fake controls.
+- **Where**: `experiments/rune-shell/src/main.rs` (State.profile_dir, startup profile-dir capture, PRIVACY_HEIGHT 140->230, privacy panel lines/buttons, known_folder_target/open_known_folder, handlers, focused tests), `experiments/rune-shell/README.md`.
+- **Preserved**: no remote IPC, no injected scripts, no unsafe, no deletion/clearing, no fake controls, fail-closed nav/permission/download/popup gates unchanged, malformed session/bookmarks preservation unchanged, production Pulse untouched. Session restore controls not added (no safe non-destructive control needed beyond existing restore behavior); no speculative changes.
+- **Verification**: `cargo build` (debug) PASS. Focused `cargo test privacy_panel` PASS (**4 passed, 0 failed**: `privacy_panel_copy_is_honest_and_complete`, `privacy_panel_discloses_actual_paths_and_open_folder_is_safe`, `privacy_panel_renders_open_folder_buttons`, `privacy_panel_toggle_renders_and_toggles_state`). No real GUI/WebView2 window launched by tests; open-folder success path not GUI-exercised (would open Explorer). No broad suite; no release overwrite.
+
+## 2026-12-03 - Bookmark current-page toggle (real state, no duplicates)
+
+- **What**: Replaced the bookmarks bar add-only action with a native **Bookmark / Bookmarked** toggle for the active tab's current page. Button shows real bookmarked state (`active`), uses real disabled semantics when unwritable/unknown/not bookmarkable, and has an accessible label ("Bookmark current page" / "Remove bookmark for current page"). Toggle removes when the current validated http/https page is already bookmarked; adds when not bookmarked. No duplicates: toggle checks normalized membership before mutating and uses shared `Bookmarks` validation/dedup + clone->save->commit.
+- **Why**: Practical missing browser feature: mark current page as bookmarked and remove it from the same control with honest state, without opening chip menus. Preserves corruption-safe semantics and current URL validation.
+- **Where**: `experiments/rune-shell/src/main.rs` (bookmark UI, `active_bookmarkable_url`/`is_active_bookmarked`/`on_toggle_bookmark`, Snapshot `active_bookmarked`, bookmark selftest extended, focused unit test), `experiments/rune-shell/README.md`, `memory.md`.
+- **Preserved**: isolated bookmark file (`RUNE_SHELL_BOOKMARKS` / temp default, never Pulse production), malformed/unreadable file preserved + writes disabled, no overwrite on failed save, shared `src/bookmarks.rs` reused directly, fail-closed nav validation on open, no remote IPC, no injected scripts, no unsafe, no security gate changes, production untouched.
+- **Verification**: `cargo build` (debug) PASS in `experiments/rune-shell`; `cargo test bookmark_toggle_marks_current_page_and_removes_without_duplicates` PASS; full `cargo test` in `experiments/rune-shell` PASS (**60 passed, 0 failed**). No real GUI/WebView2 run in this slice; no broad suite; no release overwrite.
+## 2026-12-03 - Address bar preserves uncommitted user input
+
+- **What**: Prevented async page-load URL sync from clobbering user-typed address-bar input. Added per-tab `address_committed` / `address_user_edited()` and `Tab::apply_resolved_url`; page-load finished now updates the real `current_url` but only overwrites the address TextEdit when there is no uncommitted user edit. Submit/programmatic navigation commits the address, so redirects still update the bar after submit.
+- **Why**: Practical address-bar usability bug: background/async navigation updates could replace text the user was typing; per-tab edits also needed to survive tab switches.
+- **Where**: `experiments/rune-shell/src/main.rs` (Tab field/helper, navigate_to commit, page-load finished sync, focused unit test `address_bar_preserves_uncommitted_user_input_during_async_updates`), `experiments/rune-shell/README.md`.
+- **Preserved**: fail-closed navigation/permission/download/popup/IPC gates unchanged; no remote IPC; no injected scripts; no unsafe; production untouched.
+- **Verification**: `cargo test address` PASS (3 passed: new test + normalize + address row layout). Focused also PASS: `tab_cycling_wraps_around`, `navigation_is_blocked_until_permissions_ready`, `home_button_and_duplicate_tab_are_fail_closed_and_honest`. Debug build; no release overwrite; no broad suite; no real GUI/WebView2 run.
+
+
+## 2026-12-02 - All saved bookmarks accessible in native bar
+
+- **What**: Made every saved bookmark user-visible in the native Rune bookmarks bar; removed the fixed first-6 cap and "+N more" indicator. The `* Bookmark` button stays fixed; all bookmark chips render inside a native horizontal scroll viewport (`row().key("bookmarksbar/scroll").scroll_x().grow(1.0).min_w(0.0)`) within the fixed-height `BOOKMARKS_HEIGHT` bar.
+- **Why**: The bookmarks bar previously exposed only the first 6 bookmarks and hid the rest behind "+N more", so saved bookmarks beyond 6 were not user-accessible from the native UI.
+- **Where**: `experiments/rune-shell/src/main.rs` (view bookmarks bar + removed `MAX_VISIBLE_BOOKMARKS` cap), `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`.
+- **Safeguards preserved**: Add/open/remove handlers unchanged (clone->save->commit on mutation, revalidation + fail-closed nav on open, isolated bookmark file, malformed file preserved/writes disabled, no remote IPC). Fixed-height chrome bar; `CHROME_TOP` unchanged; no WebView2 overlay. Production Pulse untouched.
+- **Verification**: `cargo build` in `experiments/rune-shell` exit 0. Focused verification only; no broad test suite.
+
+
+## 2026-12-03 - Accessibility semantics (disabled/expanded/hit targets)
+
+- **What**: Added real disabled semantics to chrome button helpers and last-tab close (`El::disabled(!enabled)`, focus removed, a11y disabled). Added real `expanded` state to actions menu and privacy toggles. Enlarged tab close / bookmark remove hit targets (min width + padding) where layout permits; tab vertical padding reduced slightly to keep close height usable.
+- **Why**: Chrome controls had visual-only disabled styling and toggle state was not exposed as accessible expanded semantics; close targets were small.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, root `memory.md`.
+- **Preserved**: all functions/security/fail-closed gates; no remote IPC/scripts; no unsafe; tabs keep honest button role/labels (no unrealistic tab selection role).
+- **Verification**: `cargo build` (debug) PASS. Focused headless tests PASS: `chrome_accessibility_semantics_and_hit_targets`, `privacy_panel_toggle_renders_and_toggles_state`, `privacy_panel_copy_is_honest_and_complete`, `address_row_controls_stay_within_window_at_560_and_900`, `many_tabs_render_in_a_horizontal_scroller`. No broad suite; no real GUI; no release overwrite.
+
+## 2026-12-03 - Ctrl+Tab / Ctrl+Shift+Tab tab cycling (Rune + WebView2 accelerator paths)
+
+- **What**: Added keyboard tab cycling shortcuts: **Ctrl+Tab** (next tab, wrap-around) and **Ctrl+Shift+Tab** (previous tab, wrap-around). Wired through the same pure chord matcher used by Rune window capture (`on_key_capture`) and the per-tab WebView2 `AcceleratorKeyPressed` path (`accelerator-gate`), dispatching through the same `apply_shortcut_action`/tab selection path as native tab clicks.
+- **Why**: Usable tab UX requested; cycling was missing. Existing tab model (`select_tab`, active tab scroller reveal, per-tab isolated WebView2 child) already supported it cleanly.
+- **Where**: `experiments/rune-shell/src/main.rs` (`ShortcutAction::{NextTab,PrevTab}`, `shortcut_action_from_parts`, `shortcut_action`, `shortcut_action_from_vk` VK_TAB 0x09, `on_cycle_tab`, shortcut tests); `experiments/rune-shell/README.md` (shortcuts table + tradeoffs).
+- **Behavior/scope**: Exact Ctrl/Shift+Ctrl+Tab chords only (no Alt/AltGr/logo). Wrap-around; one-tab case is a no-op with honest status. Uses existing `select_tab` + `reveal_tab`; no new WebView, no nav/permission/download/popup/IPC changes. Auto-repeat is ignored/consumed (preserved existing behavior); holding a chord does not repeat cycling.
+- **Limitations (honest)**: IME/international keyboard safety not proven. No real WebView2/page-focus GUI validation in this slice; no global keys sent; no real window foregrounding. Verification limited to focused headless unit tests + debug build.
+- **Verification**: `cargo build` (debug) PASS (finished dev profile; pre-existing unused-import warning only). Focused headless tests PASS: `keyboard_shortcuts_map_to_native_actions`, `shortcut_action_from_parts_matches_webview_accelerator_chords`, `tab_cycling_wraps_around`, `ctrl_shift_t_reopens_closed_tab_and_keeps_other_chords` (4 passed, 0 failed). No broad suite; no real GUI/WebView2 run; no release build (user may be running release).
+
+## Close other tabs (actions menu) — 2026-12-03
+
+- Added native **Close other tabs** action in the actions menu (`tabs/close-others`, `on_close_other_tabs` -> `close_other_tabs`). Disabled when only one tab exists. Keeps the active tab; closes all other tabs in one batch; drops their webviews on the UI thread; records each closed URL on the existing bounded fail-closed reopen stack in tab-strip order; persists session once. No new shortcuts, no IPC, no unsafe, no security gate changes.
+- Verification: `cargo build` (debug) clean except pre-existing unused-import warning; `cargo test close_other_tabs` PASS (1 passed); full `cargo test` PASS (55 passed, 0 failed). No real GUI run.
+
+
+## Zoom keyboard shortcuts (Ctrl+= / Ctrl+- / Ctrl+0) — 2026-12-03
+
+- **What**: Added native per-tab zoom keyboard shortcuts in the isolated rune-shell: **Ctrl+=** / **Ctrl++** / numpad **+** zoom in, **Ctrl+-** / numpad **-** zoom out, **Ctrl+0** / numpad **0** reset to 100%. Wired through the SAME existing shortcut paths as other chords: Rune `on_key_capture` (chrome focus) + WebView2 `AcceleratorKeyPressed` via `accelerator-gate` (page focus), same pure `shortcut_action_from_parts` matcher and `apply_shortcut_action` dispatch to existing `on_zoom_in/out/reset` handlers and safe `WebView::zoom` path. No new IPC, no injected scripts, no global hotkeys, no security/permission/nav/download/popup gate changes.
+- **Why**: Practical missing browser feature; zoom buttons already existed in the actions panel but had no keyboard shortcuts. Uses existing accelerator infrastructure and existing bounded per-tab zoom state.
+- **Where**: `experiments/rune-shell/src/main.rs` (ShortcutAction zoom variants, matcher booleans, Rune+VK mappings, apply dispatch, actions-panel label hints, focused tests), `experiments/rune-shell/README.md` (shortcut table + discoverability), `experiments/rune-shell/memory.md`, root `memory.md`.
+- **Preserved**: all fail-closed security gates unchanged; `#![forbid(unsafe_code)]`; no `with_ipc_handler`; no injected scripts; no remote IPC; per-tab bounded zoom (25-500%, step 10%) applied via safe Wry API only; production Pulse untouched.
+- **Verification**: `cargo build` (debug) PASS (finished dev profile; pre-existing unused-import warning only). Focused headless tests PASS: `keyboard_shortcuts_map_to_native_actions`, `shortcut_action_from_parts_matches_webview_accelerator_chords` (2 passed incl. zoom/VK cases), `native_zoom_controls_are_bounded_per_tab_and_render` (1 passed). No real GUI/WebView2 run; no broad suite; no release overwrite.
+
+
+## Honest page-load error status (WebView2 NavigationCompleted, this slice)
+
+- **What**: Added honest main-frame page-load error status. New `navigation-gate` crate registers WebView2 NavigationStarting/NavigationCompleted, tracks latest navigation id, reports proven IsSuccess/WebErrorStatus only for latest nav (stale/late ignored). Tab gets `load_error` + `awaiting_load_status`; clean_status_text shows `Page failed to load (WebView2 error N)` (raw code, no guessed reason, no URL/content leak). On Started, stale error cleared. On Finished, when gate active, URL resolution persists but loading/error not fabricated; gate sets final state. Gate registration failure falls back to old Wry Finished loading behavior + log.
+- **Why**: Wry PageLoadEvent::Finished has no IsSuccess; cannot fabricate success/error.
+- **Where**: `experiments/rune-shell/navigation-gate/`, `Cargo.toml`, `src/main.rs`, `README.md`, root `memory.md`.
+- **Safety**: no remote IPC/scripts/navigation cancel; per-tab/late-event isolation; address authenticity preserved; no permission/download/popup changes; rune-shell keeps #![forbid(unsafe_code)].
+- **Verification**: `cargo check`, `cargo build` (debug), `cargo test` = **57 passed, 0 failed** incl. `load_error_status_is_honest_and_not_fabricated`. No visible windows/global input/release overwrite.
+
+## 2026-12-03 - Windows address focus handoff (Ctrl+L / address click)
+
+- **What**: Added narrow Win32/native-parent focus handoff for explicit address-bar focus intent in `src/main.rs`. New `handoff_webview_focus_to_parent(tab_id)` (best-effort, immutable WEBVIEWS borrow, #[cfg(test)] counter) calls Wry safe `WebView::focus_parent()`. Wired only on: (1) `ShortcutAction::FocusAddress` calls handoff before `tx.focus("address", true)` + `select_all_text("address")`; (2) address `text_input().on_focus_change` calls handoff only on `focused == true`.
+- **Why**: When WebView2 child HWND has focus, Rune address focus commands do not move Win32 keyboard focus by themselves; user cannot type into address bar after clicking address/Ctrl+L from webview focus without a parent handoff.
+- **Where**: `experiments/rune-shell/src/main.rs` (handoff helper + test counter, FocusAddress branch, address text_input on_focus_change, focused test), `experiments/rune-shell/README.md`, root `memory.md`, `experiments/rune-shell/memory.md`.
+- **Safety**: Wired only on explicit address input focus intent. Never on page/other-app focus; Rune `on_focus_change` silent on window deactivation. No focus loop; no reentrant RefCell borrow; no TextEdit mutation; preserves cursor selection and address user edit handling. No new IPC/scripts/unsafe; no nav/download/popup/permission gate changes.
+- **Verification**: `cargo build` (debug, dev profile) PASS; 2 pre-existing warnings (`unused import: tok::{self}`, `Snapshot.load_error` never read). Focused headless tests PASS: `address_focus_handoff_triggers_only_on_explicit_intent` (1 passed), `address_bar_click_focuses_and_allows_editing_headless` (1 passed). No GUI/windows/global input; no release overwrite; no broad suite.
+- **Limitations (exact)**: **Real Windows focus behavior unverified** in this headless environment. Headless tests prove triggering conditions/counters and Rune focus/edit behavior only; they do not prove Win32 focus actually moved from WebView2 child to parent HWND on a real Windows desktop. If a hook cannot distinguish app focus and transfer safely in a real environment, treat as blocker and report.
+
+## 2026-12-03 - Compact vertical actions menu + tab/bookmark chip polish
+
+- **What**: Redesigned rune-shell chrome UI in `src/main.rs`: replaced the long horizontal actions panel with a compact **vertical actions menu panel** in reserved chrome space (right-aligned, `ACTIONS_PANEL_HEIGHT` 44 -> 248; `effective_chrome_top` reserves height so menu is never hidden under WebView2 child). Menu keeps real controls only: zoom -/reset/+ row, Duplicate tab, Close other tabs, Close tabs to the right, Reopen closed tab, Privacy & data (expanded state preserved). Cleaned tab close and bookmark remove controls (subtle/borderless, no heavy rectangular borders) while preserving accessibility roles/labels/disabled semantics and hit targets (>=24x20). Bookmark chips restyled as compact pills. Kept `actions` key, `toolbar/actions` expanded semantics, and existing handler keys for compatibility.
+- **Why**: User reported ugly rectangular tab/bookmark X controls and long horizontal options; requested compact vertical/side menu or dropdown (real, not hidden under WebView2) and gamer-polished elegance.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`.
+- **Preserved**: all navigation/security/fail-closed gates unchanged; no remote IPC; no injected scripts; no unsafe changes; no fake features; existing keyboard shortcuts/handlers/keys preserved; WebView2 layout uses `effective_chrome_top`; production Pulse untouched.
+- **Verification**: `cargo check` (dev) PASS. Focused headless tests PASS (**7 passed, 0 failed**): `native_zoom_controls_are_bounded_per_tab_and_render`, `privacy_panel_toggle_renders_and_toggles_state`, `privacy_panel_copy_is_honest_and_complete`, `privacy_panel_renders_open_folder_buttons`, `chrome_accessibility_semantics_and_hit_targets`, `tab_strip_single_tab_is_bounded_and_address_is_focusable`, `address_bar_click_focuses_and_allows_editing_headless`. No real GUI/WebView2 window launched; no release overwrite; no visible-window/global-input smoke tests.
+- **Limits**: Visual appearance not screenshot-verified in this environment; real Windows WebView2/focus/rendering needs manual confirmation. Menu is a reserved panel (not a native HWND overlay) by design to satisfy "not hidden under WebView2".
+
+## 2026-12-03 - Fix 560x424 actions/privacy clipping (mutually exclusive bounded panels)
+
+- **What**: Fixed confirmed 560x424 clipping when actions and privacy were open together. Made actions/privacy **mutually exclusive reserved bands** (privacy replaces actions; Back to menu/Close reachable and keyboard accessible). Added `MIN_WEBVIEW_HEIGHT` (120px) and bounded panel heights via `logical_window_height`/`bounded_panel_height`/`effective_chrome_top`; actions and privacy panels now use vertical scrolling when bounded. Kept WebView2 layout below reserved chrome (no overlap, no window escape).
+- **Why**: Headless layout probe showed 560x424 actions+privacy open => `effective_chrome_top=616`, webview y beyond window, 17 overflow-y elements. User requested compact menu, no simultaneous reserved bands, replacement privacy with Back/Close, bounded height with vertical scrolling, min webview preserved.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`.
+- **Verification (headless, temp probe copy, no GUI/release)**: 560x424 actions open => chrome 304, webview 0,304,560,120, PROBE_BAD 0; 560x424 privacy open => chrome 304, webview 120, PROBE_BAD 0, Back/Close present; 560x424 both requested (defensive) => privacy wins, PROBE_BAD 0; 1600x900 actions open => 386/514; 1600x900 privacy open => 368/532; 1600x900 both defensive => 368/532, all PROBE_BAD 0. Focused cargo tests pass: `privacy_panel_toggle_renders_and_toggles_state`, `privacy_panel_renders_open_folder_buttons`, `privacy_panel_copy_is_honest_and_complete`, `chrome_accessibility_semantics_and_hit_targets`, `native_zoom_controls_are_bounded_per_tab_and_render`.
+- **Limits**: No real GUI/WebView2 window. At 560x424 with bounded panels, some menu items may be below the scroll fold but remain in the scrollable accessible panel; WebView is preserved at 120px minimum.
+
+## 2026-12-03 - White-flash mitigation (hidden initial child) + matched shortcut repeat consume
+
+- **What**: Narrowly mitigated white-flash risk in `build_tab_webview`: create WebView2 child with `.with_visible(false).with_focused(false)`, use actual window geometry bounds when available before show, and rely on `relayout()` to set bounds/visibility for active tab only when laid out. Removed redundant apply-then-relayout visibility ordering. In `on_key_capture`, matched shortcut repeats are consumed (return true, no dispatch) instead of falling through.
+- **Why**: User reported white flash and Ctrl+W beep; requested narrow mitigation without claiming runtime-fixed. WebView2 accelerator gate already consumed matched repeats on WebView focus path; Rune capture path needed same consume behavior.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, root `memory.md`.
+- **Preserved**: permission startup gate/fail-closed behavior, hidden-tab behavior, navigation/security gates, no remote IPC/scripts/unsafe.
+- **Verification**: `cargo check` (dev) PASS. Focused headless tests pass: `privacy_panel_copy_is_honest_and_complete`, `shortcut_action_from_parts_matches_webview_accelerator_chords`, `keyboard_shortcuts_map_to_native_actions`. No GUI/window/global input; no release overwrite.
+- **Limits/non-claims**: No claim white-flash is eliminated in real Windows GUI. No claim Ctrl+W beep is fixed in real Windows GUI. Did not disable WebView built-in accelerators (would disable browser accelerator keys not replaced by this shell; tradeoff not justified here).
+
+## 2026-12-03 - Hidden-webview startup/restore/focus hardening
+
+- **What**: Hardened hidden-webview lifecycle in `src/main.rs`: `relayout()` now uses fallback bounds when geometry is unknown (state physical size or default window size) so active tab is not left invisible; `relayout()` keeps webviews hidden until `permissions_ready` to avoid showing blank before permission gate. `restore_after_permissions()` now handles missing active webview by falling back to another valid tab webview, or fails closed with explicit error when no usable webview exists. Added best-effort focus on explicit user-intent actions (add/reopen tab, closing active tab) without startup SetFocus.
+- **Why**: Independent static audit flagged hidden-before-geometry, restore active missing, missing intentional focus, and blank-before-permission-gate risks.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, root `memory.md`.
+- **Verification**: `cargo check` (dev) PASS. Focused headless tests pass: `relayout_uses_safe_fallback_when_geometry_unknown`, `privacy_panel_toggle_renders_and_toggles_state`, `add_tab_requires_permissions_ready`.
+- **Limits/non-claims**: No GUI/runtime verification. Fallback bounds are corrected by real `on_geometry`; focus is best-effort within app window intent and not a guarantee against OS focus behavior.
+
+## 2026-12-03 - Bounded self-test page-load record retention
+
+- **What**: Audited prior performance findings: per-navigation sync session fsync, duplicate events, unbounded `Shared.pageloads`. Implemented one provably safe small fix: page-load records are retained in `Shared.pageloads` only when probe/self-test modes are enabled (`RUNE_SHELL_*SELFTEST=1`). Normal runs still emit `RUNE_SHELL page_load ...` stdout logs, but skip in-memory record push/condvar notify, preventing unbounded growth.
+- **Why**: `Shared.pageloads` was an unbounded `Vec<PageLoadRecord>` fed by every page-load event and only consumed by bounded self-tests. In normal runs this was unnecessary memory growth.
+- **Where**: `experiments/rune-shell/src/main.rs` (`Shared.pageloads_enabled`, Shared init, page-load handler gate), `experiments/rune-shell/README.md`, root `memory.md`.
+- **Audit notes (evidence-backed):**
+  - Per-navigation sync session fsync: confirmed (`persist_session` -> `save_session` -> temp write + `sync_all` + rename; called on meaningful changes incl. real nav URL changes). Not changed here; dedup would need careful durable-save/corruption/error semantics.
+  - Duplicate events: no evidence of duplicate `Shared.pageloads` pushes found; only the Wry `on_page_load_handler` pushes records. Not changed.
+  - Unbounded `Shared.pageloads`: confirmed and fixed by probe-only retention.
+- **Preserved**: no nav/permission/download/popup/IPC/script/unsafe behavior changes; tab lifecycle/teardown unchanged; self-test waiters preserved because probe modes enable retention; stdout page-load logging preserved.
+- **Verification**: `cargo test` in `experiments/rune-shell` (headless, no GUI/global input) PASS — **69 passed, 0 failed**; `tests/isolated_win32_desktop_smoke.rs` PASS — **1 passed, 0 failed**. No GUI/WebView2 runtime validation. No release build.
+
+## 2026-12-03 - Rune Kit TabStrip/TextInput evaluation (no fake replacement)
+
+- **What**: Evaluated replacing the hand-rolled tab strip with `rune_kit::TabStrip` (pinned rev 72250ec391bf3d2528b84f2c4616f36e9ffcf9a4) and, as fallback, integrating real `rune_kit::TextInput` into the address bar. **No code replacement landed**; no fake replacement.
+- **Why**: User-requested Rune Kit integration continuation, with strict preservation constraints.
+- **TabStrip verdict (not a safe fit)**:
+  - **Element key contract breaks**: current code/tests rely on `tab/{id}`, `tab/{id}/close`, `tabstrip/scroll`, and `reveal_tab` does `tx.scroll_into_view(format!("tab/{id}"))` (main.rs ~1990, 1043, 1055, 1086, 6179, 6182, 6578, 6591, 6608, 6644+). TabStrip uses `t-{id}`, nested close row key `close`, and scroll key `"{key}-scroll"`.
+  - **A11y/focus semantics change**: existing tests assert button-role/label/disabled semantics for tabs and close controls; TabStrip renders tablist/tab semantics and defaults close button `close_tab_stop=false` (pointer-only unless explicitly enabled). That would change keyboard/focus behavior.
+  - **Structural/visual risk**: TabStrip brings its own pill/separator/density/hover/drag infrastructure. Even without `drag_state` (no drag/tear-out), integrating it safely would require broader key/test/behavior refactor than a safe drop-in.
+  - **Preserved in principle**: WebView child geometry can be kept by preserving `TAB_STRIP_HEIGHT`/`CHROME_TOP`; state IDs/cycling logic live in app state. But the widget contract breaks make replacement unsafe under stated constraints.
+- **TextInput verdict (blocker, not safe)**:
+  - Current address bar uses `rune::text_input` keyed `"address"` with `.on_focus_change` -> `handoff_webview_focus_to_parent`, `.on_edit` bound to `Tab.address`, `.on_submit`, and Ctrl+L does `tx.focus("address", true); tx.select_all_text("address")` (main.rs ~1134-1160, 1773-1775).
+  - `rune_kit::TextInput` hardcodes inner editor key `"input"` (`controls/text_input/mod.rs: editor_input`) and exposes no key API; wrapping outer element would not preserve `tx.focus/select_all_text` targeting the actual text input. This breaks focus handoff/Ctrl+L contract and existing tests (5876, 6644+, 6692+, 6752+).
+  - Uncommitted-edit state is preserved by the same `TextEdit` model, but key/focus targeting is not safely preservable without invasive changes or fake behavior.
+- **Verification (no GUI, no foreground/global keys, no release overwrite)**: `cargo build` (debug) PASS (pre-existing warnings only). `cargo test --bin rune-shell` PASS - **69 passed, 0 failed**. No integration smoke GUI tests run. No release build.
+- **Limits/non-claims**: No TabStrip/TextInput replacement implemented. No real GUI/WebView2 runtime verification added. Existing security/IPC/user-data behavior untouched.
+
+
+## 2026-12-04 - Dev-tool scripts verified/fixed (headless snapshot + rune-cli)
+
+- **Scope:** `scripts/headless-ui-snapshot.ps1`, `scripts/rune-cli.ps1`, README/memory docs. No `src/main.rs` changes. No release overwrite. No global install. No visible windows/foreground/global input.
+- **Safety inspection:** no destructive cleanup/user-file deletion found; isolated temp env/paths; env restored in finally; rune-cli temp `CARGO_TARGET_DIR`; snapshot writes only to specified/isolated temp output.
+- **Narrow fixes:** snapshot EAP Continue/restore around native command (false exit 1 on stderr under Stop); rune-cli Invoke-Checked now exits with command code so stdout is preserved.
+- **Real runs (approved temp):** tree snapshot with debug exe -> exit 0, `C:\Users\leand\AppData\Local\Temp\opencode\rune-shell-verify\ui-tree.json` 28354 bytes, valid JSON 900x720, 6 a11y children. `rune-cli.ps1 check --pins-only` -> exit 0, "rune check: Rune pins agree". `rune-cli.ps1 version` -> exit 0, "rune 0.0.1 (72250ec391bf)".
+- **Limits:** structural tree only; WebView2 page pixels unverified; no GUI; no src/main.rs/release changes.
+
+## 2026-12-04 - Bookmark star moved into address bar (Rune Kit, headless verified)
+
+- **What**: Moved the bookmark toggle from the bookmarks bar into the right edge of the address field container in `src/main.rs` (Rune Kit `IconButton`, same `bookmarks/add` key/handlers). The star is a separate clickable 24px+ hit target inside the `address-bar` container, with accessible bookmark/unbookmark labels, real disabled semantics, and pressed/selected toggle state (`IconButton::pressed`). Address input remains grow/min_w 0 with transparent styling inside the field container, preserving focus/edit behavior and preventing text overlap at 560px/desktop. Bookmarks bar keeps scrollable chips/remove controls and error display; star no longer duplicated there.
+- **Why**: User requested familiar browser ergonomics: bookmark star inside the right edge of the URL/address bar, not a separate row.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`.
+- **Preserved**: bookmark store validation/malformed safety, no security/IPC/data changes, no remote IPC/scripts/unsafe changes, shared bookmark/session persistence behavior unchanged.
+- **Verification**: `cargo test bookmark --bin rune-shell` PASS (**19 passed, 0 failed**, including new `address_bar_bookmark_star_is_inside_field_with_accessible_state` and existing `bookmark_toggle_marks_current_page_and_removes_without_duplicates`). `cargo build` (debug) PASS. No release build. No GUI/global input. No WebView2 pixel screenshot captured in this run; WebView2 child content cannot be pixel-verified by headless tree snapshots alone.
+
+## 2026-12-04 - Rune-shell history attach failure + late safety callback hardening
+
+- **What**: Fixed two rune-shell history issues. (1) Navigation history attach failure is no longer nonfatal-silent: on attach failure, the affected live tab is marked with existing `history_safety_disabled` semantics, recording is blocked, and status/UI clearly indicate recording unavailable (no false tracked claim). (2) History safety-cutoff callback now ignores late events for closed/unknown tabs; liveness check accepts tabs already registered in WEBVIEWS before being pushed into State, covering pre-push callback lifecycle without unsafe refactor or security weakening.
+- **Why**: Independent audit findings: silent attach failure left live tab untracked without clear UI, and late safety callback could insert stale closed-tab state.
+- **Where**: `experiments/rune-shell/src/main.rs`, `experiments/rune-shell/README.md`, `experiments/rune-shell/memory.md`, root `memory.md`.
+- **Preserved**: opt-in/off-by-default history, startup/restore behavior, fail-closed navigation/permission/download/popup gates, no remote IPC/scripts/unsafe, no release overwrite, no GUI/global input.

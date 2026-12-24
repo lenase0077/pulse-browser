@@ -1,0 +1,24 @@
+[package]
+name = "downloads-native-gate"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Experimental native single-owner WebView2 DownloadStarting cancel registration for rune-shell (always cancels; no file writes)"
+
+# Intentionally no [workspace]: this is a path dependency of rune-shell,
+# same pattern as permissions-gate / accelerator-gate / navigation-gate.
+
+# No forbid(unsafe_code): WebView2 COM event registration is unsafe.
+# rune-shell keeps #![forbid(unsafe_code)] and only calls the safe wrapper.
+[features]
+# Opt-in test instrumentation for isolated harness runs. Default off.
+# Enables env-controlled structured outcome logging and optional file append.
+# Never enable in normal release builds.
+download-gate-test-log = []
+
+[dependencies]
+wry = "0.58.2"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation"] }

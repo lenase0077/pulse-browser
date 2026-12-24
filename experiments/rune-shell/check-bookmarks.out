@@ -1,0 +1,50 @@
+﻿=== CLEAN path=C:\Users\leand\AppData\Local\Temp\rune-shell-bm-b699bf97da3b40f2b161474f04e99e05.json exit= done=True ===
+RUNE_SHELL bookmarks startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-bm-b699bf97da3b40f2b161474f04e99e05.json count=0 writable=true error=false
+RUNE_SHELL webview2_child=created tab=1 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL_BOOKMARK_SELFTEST startup writable=true error_visible=false bookmarks=0 path=C:\Users\leand\AppData\Local\Temp\rune-shell-bm-b699bf97da3b40f2b161474f04e99e05.json
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=false
+RUNE_SHELL navigate tab=1 url=https://example.com/ ipc=none remote_no_ipc=true
+RUNE_SHELL nav allowed tab=1 url=https://example.com/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://example.com/
+RUNE_SHELL page_load tab=1 event=finished url=https://example.com/
+RUNE_SHELL current_url tab=1 event_url=https://example.com/ nav_target=https://example.com/ webview_url=https://example.com/ resolved=https://example.com/ known=true can_go_back=true can_go_forward=false
+RUNE_SHELL_BOOKMARK_SELFTEST local_page_loaded=true remote_loaded=true
+RUNE_SHELL bookmarks add url=https://example.com/ count=1 committed=true
+RUNE_SHELL_BOOKMARK_SELFTEST add ok=true persisted=true count=1 ipc=none
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=true can_go_forward=false
+RUNE_SHELL bookmarks open url=https://example.com/ tab=1 ipc=none
+RUNE_SHELL navigate tab=1 url=https://example.com/ ipc=none remote_no_ipc=true
+RUNE_SHELL nav allowed tab=1 url=https://example.com/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://example.com/
+RUNE_SHELL page_load tab=1 event=finished url=https://example.com/
+RUNE_SHELL current_url tab=1 event_url=https://example.com/ nav_target=https://example.com/ webview_url=https://example.com/ resolved=https://example.com/ known=true can_go_back=true can_go_forward=false
+RUNE_SHELL_BOOKMARK_SELFTEST open ok=true back_to_local=true reopened=true url=https://example.com/ ipc=none
+RUNE_SHELL bookmarks remove url=https://example.com/ count=0 committed=true
+RUNE_SHELL_BOOKMARK_SELFTEST remove ok=true file_cleared=true count=0 ipc=none
+RUNE_SHELL_BOOKMARK_SELFTEST done
+RUNE_SHELL_TABS teardown dropped=1 webviews_remaining=0
+
+--- stderr ---
+rune: first frame took 1039 ms (setup 658 ms, init 0 ms, first view 12 ms, window and GPU 368 ms); the slowest is setup in `main` before `run`: start slow work from `on_ready`. (debug builds only; RUNE_PERF_WARN=0 silences)
+rune: an `update` closure blocked 21 ms (CPU 2 ms) on the main thread: move IO off it with `rune::Latest` or a thread. (debug builds only; RUNE_PERF_WARN=0 silences)
+
+=== MALFORMED exit= done=True ===
+RUNE_SHELL bookmarks startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-bm-b699bf97da3b40f2b161474f04e99e05.json count=0 writable=false error=true
+RUNE_SHELL webview2_child=created tab=1 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL_BOOKMARK_SELFTEST startup writable=false error_visible=true bookmarks=0 path=C:\Users\leand\AppData\Local\Temp\rune-shell-bm-b699bf97da3b40f2b161474f04e99e05.json
+RUNE_SHELL bookmarks add SKIPPED reason=disabled committed=false
+RUNE_SHELL bookmarks remove SKIPPED reason=disabled committed=false
+RUNE_SHELL_BOOKMARK_SELFTEST malformed_preserved=true writes_disabled=true error_visible=true bookmarks=0 ipc=none
+RUNE_SHELL_TABS teardown dropped=1 webviews_remaining=0
+
+--- stderr ---
+RUNE_SHELL bookmarks load FAILED; writes disabled: bookmark JSON error: invalid type: map, expected a sequence at line 1 column 0
+rune: first frame took 748 ms (setup 333 ms, init 0 ms, first view 18 ms, window and GPU 397 ms); the slowest is setup in `main` before `run`: start slow work from `on_ready`. (debug builds only; RUNE_PERF_WARN=0 silences)
+rune: an `update` closure blocked 20 ms (CPU 1 ms) on the main thread: move IO off it with `rune::Latest` or a thread. (debug builds only; RUNE_PERF_WARN=0 silences)
+

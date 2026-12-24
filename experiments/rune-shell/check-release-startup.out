@@ -1,0 +1,37 @@
+﻿# Release startup/home verification (ONE bounded, isolated-profile run; no test-only probes; no GUI automation; no broad suite)
+# Date: 2026-12-02 21:31:04 -03:00
+# Binary: D:\Otros Repos\Test de browser\experiments\rune-shell\target\release\rune-shell.exe
+# Bound: wait for home page_load finished, +800ms, then kill app + only scratch-isolated msedgewebview2; 25s cap
+# Isolated scratch (created empty; nothing real read/written; removed after):
+#   LOCALAPPDATA=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\localappdata  -> profile C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\localappdata\RuneShell\WebView2
+#   TEMP/TMP=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\temp
+#   RUNE_SHELL_SESSION=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\session.json
+#   RUNE_SHELL_BOOKMARKS=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\bookmarks.json
+# No RUNE_SHELL_SELFTEST / RUNE_SHELL_BOOKMARK_SELFTEST / RUNE_SHELL_SESSION_SELFTEST / RUNE_SHELL_SHARED_PROFILE_SELFTEST / RUNE_SHELL_ZOOM_SELFTEST / RUNE_SHELL_PROBE_* set.
+# Non-test-only env used only to ISOLATE user data (not probes).
+
+===== STDOUT =====
+RUNE_SHELL bookmarks startup path=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\bookmarks.json count=0 writable=true error=false
+RUNE_SHELL session startup path=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\session.json tabs=1 active=0 writable=true error=false
+RUNE_SHELL profile shared=true persistent=true dir=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\localappdata\RuneShell\WebView2 isolated_from_production=true
+RUNE_SHELL webview2_child=created tab=1 url=about:blank ipc=none remote_no_ipc=true shared_profile=true
+RUNE_SHELL permission_gate ready saved_allow_revoked=true no_remote_before=this no_privacy_or_security_guarantee=true
+RUNE_SHELL nav allowed tab=1 url=about:blank ipc=none
+RUNE_SHELL page_load tab=1 event=finished url=about:blank
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL current_url tab=1 event_url=about:blank nav_target=https://rune-home.localhost/ webview_url=about:blank resolved=about:blank known=true can_go_back=false can_go_forward=false
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\session.json tabs=1 active=0 ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL title tab=1 title=Pulse // Local start
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=false
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\opencode\rune-preview-20261202-213101-516\session.json tabs=1 active=0 ipc=none
+
+===== STDERR =====
+===== VERDICT =====
+home_page_finished=True
+home_title_loaded=True
+no_selftest_output=True
+no_production_profile_touch=True
+app_exited_or_killed=True
+session_file_created_in_scratch=True

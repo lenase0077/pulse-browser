@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#08090b">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; script-src-attr 'none'; script-src-elem 'none'; img-src 'none'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'">
+  <title>Pulse — Offline start page</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08090b;
+      --steel-1: #0f1115;
+      --steel-2: #151820;
+      --steel-3: #1b1f28;
+      --steel-4: #252a34;
+      --line: #343a46;
+      --line-strong: #596170;
+      --text: #f3f5f8;
+      --muted: #b6beca;
+      --red: #ff4d5f;
+      --accent-hot: #ff6a78;
+      --focus: #ffe6e9;
+      --glow-alpha: 0.24;
+      --radius: 10px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { min-height: 100%; background: var(--bg); scroll-behavior: auto; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: clamp(18px, 3vw, 34px);
+      overflow-x: hidden;
+      overflow-y: auto;
+      overflow-wrap: anywhere;
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 68% 48% at 14% 8%, color-mix(in srgb, var(--red) calc(var(--glow-alpha) * 100%), transparent), transparent 65%),
+        radial-gradient(ellipse 46% 42% at 88% 90%, color-mix(in srgb, var(--accent-hot) calc(var(--glow-alpha) * 50%), transparent), transparent 70%),
+        linear-gradient(color-mix(in srgb, var(--line) 26%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--line) 26%, transparent) 1px, transparent 1px);
+      background-size: auto, auto, 44px 44px, 44px 44px;
+      font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      text-rendering: optimizeLegibility;
+      user-select: text;
+    }
+
+    main { width: min(100%, 1120px); margin-inline: auto; display: flex; flex-direction: column; gap: clamp(16px, 2.2vw, 22px); }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      color: var(--red);
+    }
+    .badge::before {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: var(--red);
+      box-shadow: 0 0 12px color-mix(in srgb, var(--red) calc(var(--glow-alpha) * 260%), transparent);
+    }
+
+    .status {
+      display: inline-block;
+      max-width: 100%;
+      margin: 0;
+      padding: 5px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      background: var(--steel-1);
+      font-size: 12px;
+    }
+    .status::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin-inline-end: 8px;
+      border-radius: 50%;
+      background: var(--red);
+      vertical-align: 1px;
+    }
+
+    /* Compact hero strip so Speed Dial sits prominently above the fold. */
+    .hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px 24px;
+      padding: clamp(18px, 2.5vw, 26px) clamp(20px, 3vw, 30px);
+      border: 1px solid var(--line);
+      border-inline-start: 4px solid var(--red);
+      border-radius: var(--radius);
+      background: color-mix(in srgb, var(--steel-1) 92%, transparent);
+      box-shadow: inset 0 1px 0 var(--steel-4);
+    }
+    .hero-copy { min-width: 0; }
+    h1 {
+      margin: 0;
+      font-size: clamp(32px, 4.2vw, 48px);
+      line-height: 1;
+      letter-spacing: -.03em;
+    }
+    .lede {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      padding: 5px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--steel-2);
+      color: var(--muted);
+      font: 600 11px/1.2 "Cascadia Mono", Consolas, monospace;
+      letter-spacing: .02em;
+      white-space: nowrap;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(310px, .65fr);
+      gap: clamp(16px, 2.2vw, 22px);
+      align-items: start;
+    }
+
+    .speed-dial, .rail {
+      padding: clamp(18px, 2.4vw, 24px);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: color-mix(in srgb, var(--steel-1) 92%, transparent);
+    }
+    .rail {
+      background: color-mix(in srgb, var(--steel-2) 94%, transparent);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .speed-dial h2, .rail h2 {
+      margin: 0 0 14px;
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+    .rail h2 { margin-bottom: 0; }
+    .speed-dial h2::before, .rail h2::before {
+      content: "";
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-inline-end: 8px;
+      border-radius: 2px;
+      background: var(--red);
+    }
+
+    .dial-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 12px;
+    }
+    .dial-card {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+      padding: 16px 14px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--steel-2);
+      color: var(--text);
+      text-decoration: none;
+      transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+    }
+    .dial-card:hover,
+    .dial-card:focus-visible {
+      border-color: var(--red);
+      background: var(--steel-3);
+      transform: translateY(-2px);
+      box-shadow: 0 6px 18px color-mix(in srgb, var(--red) calc(var(--glow-alpha) * 120%), transparent);
+      outline: none;
+    }
+    .dial-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .dial-monogram {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+      border: 1px solid color-mix(in srgb, var(--red) 48%, var(--line));
+      background: color-mix(in srgb, var(--red) 15%, var(--steel-1));
+      color: var(--red);
+      font: 800 16px/1 "Cascadia Mono", Consolas, monospace;
+    }
+    .dial-title {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dial-host {
+      color: var(--muted);
+      font: 500 11.5px/1.3 "Cascadia Mono", Consolas, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dial-empty {
+      margin: 0;
+      padding: 18px;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .rail p { margin: 0; color: var(--muted); font-size: 13px; }
+    .deck {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .deck li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--steel-3);
+      font-size: 12.5px;
+      color: var(--text);
+    }
+    .deck li > span:first-child { color: var(--muted); }
+    .keys {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border: 1px solid var(--line-strong);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      color: var(--text);
+      background: var(--steel-4);
+      font: 600 11px/1.35 "Cascadia Mono", Consolas, monospace;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 14px; }
+      .layout { grid-template-columns: 1fr; }
+      .hero { flex-direction: column; align-items: flex-start; }
+    }
+
+    @media (prefers-contrast: more) {
+      :root { --line: #8a93a3; --line-strong: #b8c1cf; --muted: #e2e7ef; }
+      .hero, .rail, .speed-dial, .deck li, .dial-card, kbd { border-width: 2px; }
+    }
+
+    @media (forced-colors: active) {
+      :root { color-scheme: light dark; }
+      body, main, .hero, .rail, .status, .deck li, .pill, .speed-dial, .dial-card, kbd {
+        background: Canvas;
+        color: CanvasText;
+        border-color: CanvasText;
+        box-shadow: none;
+        background-image: none;
+        forced-color-adjust: auto;
+      }
+      .badge::before, .status::before, .speed-dial h2::before, .rail h2::before { background: CanvasText; box-shadow: none; }
+      .badge, .lede, .rail p, .deck li > span:first-child { color: CanvasText; }
+      kbd { border-color: CanvasText; }
+      :focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
+      ::selection { background: Highlight; color: HighlightText; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <main aria-labelledby="pulse-title">
+    <div class="topbar">
+      <span class="badge">Pulse Command Deck</span>
+      <p class="status">Static local page. No network request is made by this page.</p>
+    </div>
+
+    <section class="hero" aria-labelledby="pulse-title">
+      <div class="hero-copy">
+        <h1 id="pulse-title">Pulse</h1>
+        <p class="lede">Use the address bar above to search or open a page. Search through the address bar requires network.</p>
+      </div>
+      <div class="pills" aria-hidden="true">
+        <span class="pill">Pulse Shield active</span>
+        <span class="pill">0 idle CPU</span>
+        <span class="pill">Tab sleep RAM saver</span>
+        <span class="pill">6 theme presets</span>
+      </div>
+    </section>
+
+    <div class="layout">
+      <section class="speed-dial" aria-labelledby="dial-heading">
+        <h2 id="dial-heading">Speed Dial</h2>
+        <!-- PULSE_SPEED_DIAL -->
+      </section>
+
+      <aside class="rail" aria-labelledby="next-title">
+        <h2 id="next-title">Shortcuts</h2>
+        <p>Press any combo anywhere in the window:</p>
+        <ul class="deck">
+          <li><span>Command palette</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span></li>
+          <li><span>Find in page</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>F</kbd></span></li>
+          <li><span>Address bar</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>L</kbd></span></li>
+          <li><span>New tab</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>T</kbd></span></li>
+          <li><span>Private tab</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></span></li>
+          <li><span>Reopen closed</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></span></li>
+          <li><span>Downloads</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>J</kbd></span></li>
+          <li><span>Bookmarks</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>D</kbd></span></li>
+          <li><span>Customize &amp; RAM</span><span class="keys"><kbd>Ctrl</kbd>+<kbd>,</kbd></span></li>
+        </ul>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

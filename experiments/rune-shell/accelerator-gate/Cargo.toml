@@ -1,0 +1,21 @@
+[package]
+name = "accelerator-gate"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Narrowly-scoped WebView2 AcceleratorKeyPressed handler; isolates unsafe COM from rune-shell"
+
+# No forbid(unsafe_code): WebView2 COM event registration is unsafe.
+# rune-shell keeps #![forbid(unsafe_code)] and only calls the safe wrapper.
+# No remote IPC, no scripts, no input stolen from other apps.
+[dependencies]
+wry = "0.58.2"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Threading",
+] }

@@ -1,0 +1,82 @@
+﻿RUNE_SHELL bookmarks startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-bookmarks.json count=0 writable=true error=false
+RUNE_SHELL session startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=1 active=0 writable=true error=false
+RUNE_SHELL webview2_child=created tab=1 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL title tab=1 title=Rune + WebView2
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL_SELFTEST local_page_loaded=true
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=false
+RUNE_SHELL_SELFTEST initial tab=1 url=https://rune-home.localhost/ known=true tabs=1 scale=1.000 physical=900x806 child=pos=0,190 size=900x616 physical scale=1.000 window=900x806 webview_bounds=Some((0, 190, 900, 616)) can_go_back=false can_go_forward=false
+RUNE_SHELL webview2_child=created tab=2 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=2 active=1 ipc=none
+RUNE_SHELL_TABS add id=2 tabs=2 active=2 ipc=none
+RUNE_SHELL nav allowed tab=2 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=2 event=started url=https://rune-home.localhost/
+RUNE_SHELL title tab=2 title=Rune + WebView2
+RUNE_SHELL page_load tab=2 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=2 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=false
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=2 active=1 ipc=none
+RUNE_SHELL_SELFTEST tabs add ok=true tab1=1 tab2=2 tab_count=2 active=2 tab1_url_kept=true webviews=2 ipc=none
+RUNE_SHELL_SELFTEST tabs two_tabs=true active_is_new=true
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=2 active=0 ipc=none
+RUNE_SHELL_TABS select id=1 tabs=2 active=1 ipc=none
+RUNE_SHELL navigate tab=1 url=https://example.com ipc=none remote_no_ipc=true
+RUNE_SHELL nav allowed tab=1 url=https://example.com/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://example.com/
+RUNE_SHELL title tab=1 title=Example Domain
+RUNE_SHELL page_load tab=1 event=finished url=https://example.com/
+RUNE_SHELL current_url tab=1 event_url=https://example.com/ nav_target=https://example.com/ webview_url=https://example.com/ resolved=https://example.com/ known=true can_go_back=true can_go_forward=false
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=2 active=0 ipc=none
+RUNE_SHELL_SELFTEST tabs title tab=1 ok=true title=Example Domain loading=false ipc=none
+RUNE_SHELL_SELFTEST tabs independent_nav ok=true tab1=1 tab1_url=https://example.com/ tab2=2 tab2_unchanged=true tab1_can_go_back=true tab2_can_go_back=false active_address=https://example.com/ ipc=none remote_no_ipc=true
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=2 active=1 ipc=none
+RUNE_SHELL_TABS select id=2 tabs=2 active=2 ipc=none
+RUNE_SHELL_SELFTEST tabs switch ok=true active=2 tab2_url=https://rune-home.localhost/ address=https://rune-home.localhost/ tab2_can_go_back=false tab1_preserved=true active_webview_bounds=Some((0, 190, 900, 616))
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=1 active=0 ipc=none
+RUNE_SHELL_TABS close id=2 removed_webview=true tabs=1 active=1 ipc=none
+RUNE_SHELL_SELFTEST tabs close ok=true closed=2 closed_webview_removed=true tab_count=1 active=1 webviews_remaining=1 tab1_url=https://example.com/ tab1_can_go_back=true
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL title tab=1 title=Rune + WebView2
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session.json tabs=1 active=0 ipc=none
+RUNE_SHELL_SELFTEST tabs tab1_back_after_close ok=true url=https://rune-home.localhost/ can_go_forward=true
+RUNE_SHELL nav BLOCKED tab=1 url=file:///C:/rune-shell-does-not-exist.txt ipc=none
+RUNE_SHELL nav BLOCKED tab=1 reason=scheme
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL nav BLOCKED tab=1 url=data:text/html,<h1>x</h1> ipc=none
+RUNE_SHELL nav BLOCKED tab=1 reason=scheme
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL nav BLOCKED tab=1 url=vbscript:msgbox(1) ipc=none
+RUNE_SHELL nav BLOCKED tab=1 reason=scheme
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL nav BLOCKED tab=1 url=https://***@example.com/ ipc=none
+RUNE_SHELL nav BLOCKED tab=1 reason=credentials
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL nav BLOCKED tab=1 url=http://***@example.com/ ipc=none
+RUNE_SHELL nav BLOCKED tab=1 reason=credentials
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL nav BLOCKED tab=1 url=edge://config/ ipc=none
+RUNE_SHELL nav BLOCKED tab=1 reason=scheme
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=true
+RUNE_SHELL_SELFTEST safeguards nav probes=8 nav_blocked_added=6 blocked_scheme=4 blocked_credentials=2 url_unchanged=true no_new_finished=true
+RUNE_SHELL new_window BLOCKED tab=1 url=about:blank
+RUNE_SHELL_SELFTEST safeguards new_window_blocked_added=1
+RUNE_SHELL download BLOCKED tab=1 url=blob:https://rune-home.localhost/1726ab05-93d7-43bc-aac7-94d75bd9e37e
+RUNE_SHELL download_completed tab=1 url=blob:https://rune-home.localhost/1726ab05-93d7-43bc-aac7-94d75bd9e37e path=None success=false (denied at start; nothing written)
+RUNE_SHELL_SELFTEST safeguards download_blocked_added=1 download_completed_added=1 (completed fires success=false; nothing written)
+RUNE_SHELL permission BLOCKED tab=1 kind=notifications response=deny
+RUNE_SHELL_SELFTEST safeguards permission_requests_added=1 permission_denied_added=1
+RUNE_SHELL_SELFTEST safeguards totals nav_allowed=4 nav_blocked=6 new_window_blocked=1 download_blocked=1 download_completed=1 permission_requests=1 permission_denied=1
+RUNE_SHELL_SELFTEST resize ok=true pre_phys=900x806 pre_scale=1.000 pre_child=Some((0, 190, 900, 616)) post_phys=1100x760 post_scale=1.000 post_child=Some((0, 190, 1100, 570)) applied=[pos=0,190 size=1100x570 physical scale=1.000 window=1100x760]
+RUNE_SHELL_SELFTEST dpi note=child_relaid_out_in_physical_px scale_factor_reported=1.000 cross_monitor_dpi_change_not_tested_in_this_env
+RUNE_SHELL_SELFTEST done
+RUNE_SHELL_TABS teardown dropped=1 webviews_remaining=0

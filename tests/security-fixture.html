@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Pulse security fixture</title></head>
+<body>
+  <h1>Pulse security fixture</h1>
+  <button id="popup">Attempt popup</button>
+  <button id="notification">Request notification permission</button>
+  <button id="location">Request location permission</button>
+  <a href="/download" download>Attempt download</a>
+  <button id="cookie">Set test cookie</button>
+  <p id="popup-result">Popup: pending</p>
+  <p id="notification-result">Notification: pending</p>
+  <p id="notification-permission">Notification permission: pending</p>
+  <p id="location-result">Location: pending</p>
+  <p id="cookie-result">Cookie: absent</p>
+  <script>
+    const showCookie = () => {
+      document.getElementById('cookie-result').textContent =
+        document.cookie.includes('pulse_marker=present') ? 'Cookie: present' : 'Cookie: absent';
+    };
+    showCookie();
+    const showNotificationPermission = async () => {
+      const target = document.getElementById('notification-permission');
+      try {
+        const status = await navigator.permissions.query({ name: 'notifications' });
+        target.textContent = `Notification permission: ${status.state}`;
+        status.onchange = () => { showNotificationPermission(); };
+      } catch (error) {
+        target.textContent = `Notification permission error: ${error.name}`;
+      }
+    };
+    showNotificationPermission();
+    document.getElementById('cookie').addEventListener('click', () => {
+      document.cookie = 'pulse_marker=present; Max-Age=3600; SameSite=Strict; Path=/';
+      showCookie();
+    });
+    document.getElementById('popup').addEventListener('click', () => {
+      const opened = window.open('/popup', '_blank');
+      document.getElementById('popup-result').textContent =
+        `Popup: ${opened === null ? 'blocked' : 'returned window'}`;
+    });
+    document.getElementById('notification').addEventListener('click', async () => {
+      try {
+        const result = await Notification.requestPermission();
+        document.getElementById('notification-result').textContent = `Notification: ${result}`;
+      } catch (error) {
+        document.getElementById('notification-result').textContent = `Notification error: ${error.name}`;
+      }
+    });
+    document.getElementById('location').addEventListener('click', () => {
+      navigator.geolocation.getCurrentPosition(
+        () => { document.getElementById('location-result').textContent = 'Location: granted'; },
+        error => { document.getElementById('location-result').textContent = `Location error: ${error.code}`; },
+        { timeout: 5000 }
+      );
+    });
+  </script>
+</body>
+</html>

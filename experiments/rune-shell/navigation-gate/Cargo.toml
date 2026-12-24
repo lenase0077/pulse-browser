@@ -1,0 +1,18 @@
+[package]
+name = "navigation-gate"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Narrowly-scoped WebView2 NavigationCompleted handler; isolates unsafe COM from rune-shell for honest load status"
+
+# No forbid(unsafe_code): WebView2 COM event registration is unsafe.
+# rune-shell keeps #![forbid(unsafe_code)] and only calls the safe wrapper.
+# No remote IPC, no scripts, no navigation interception.
+[dependencies]
+wry = "0.58.2"
+url = "2"
+winit = "0.30"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation"] }

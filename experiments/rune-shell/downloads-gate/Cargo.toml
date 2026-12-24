@@ -1,0 +1,13 @@
+[package]
+name = "downloads-gate"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+description = "Pure download safety decisions for rune-shell: Windows filename validation and consent/deferral state machine (no file writes, no COM)"
+
+# Own workspace root: keep this crate isolated from rune-shell/Pulse workspaces.
+[workspace]
+
+# Pure logic only. No unsafe, no OS/COM, no file writes.
+[dependencies]
+url = "2"

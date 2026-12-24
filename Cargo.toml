@@ -1,0 +1,17 @@
+[package]
+name = "pulse-browser"
+version = "0.1.0"
+edition = "2024"
+description = "An experimental Windows browser shell written in Rust"
+
+[dependencies]
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+winit = "0.30"
+wry = "0.58.2"
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse"] }

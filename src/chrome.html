@@ -1,0 +1,3938 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>Pulse Browser</title>
+  <style>
+    :root {
+      color-scheme: dark;
+
+      /* Original Pulse palette: black steel, cool steel, one restrained red. */
+      --pulse-bg: #08090b;
+      --pulse-steel-1: #0f1115;
+      --pulse-steel-2: #151820;
+      --pulse-steel-3: #1b1f28;
+      --pulse-steel-4: #252a34;
+      --pulse-steel-5: #343a46;
+      --pulse-steel-edge: #596170;
+
+      --pulse-text: #f3f5f8;
+      --pulse-text-muted: #b6beca;
+      --pulse-text-subtle: #9aa3b2;
+
+      --pulse-red: #ff4d5f;
+      --pulse-red-hot: #ff6a78;
+      --pulse-red-ink: #140307;
+      --pulse-danger: #ff9aa3;
+      --pulse-focus: #ffe6e9;
+
+      --pulse-radius-sm: 4px;
+      --pulse-radius: 6px;
+      --pulse-space-1: 4px;
+      --pulse-space-2: 8px;
+      --pulse-space-3: 12px;
+
+      --pulse-font-ui: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      --pulse-font-mono: "Cascadia Mono", "Consolas", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--pulse-bg);
+      color: var(--pulse-text);
+      font: 13px/1.45 var(--pulse-font-ui);
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input { font: inherit; }
+    button {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button:disabled, input:disabled {
+      opacity: .48;
+      cursor: not-allowed;
+    }
+    button:not(:disabled):active { transform: translateY(1px); }
+
+    ::selection {
+      background: var(--pulse-red);
+      color: var(--pulse-red-ink);
+    }
+
+    /* Fixed native child bounds: tabstrip (38px) + toolbar (48px) = 86px. */
+    .tabstrip {
+      flex: 0 0 38px;
+      height: 38px;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 0 0 6px;
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
+      background: var(--pulse-bg);
+      position: relative;
+      z-index: 2;
+    }
+    body[data-glow="on"] .tabstrip {
+      box-shadow: 0 1px 10px color-mix(in srgb, var(--pulse-red) 28%, transparent);
+    }
+
+    .tabstrip-brand {
+      flex: 0 0 auto;
+      width: 32px;
+      height: 32px;
+      margin-right: 2px;
+      border-radius: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--pulse-red);
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .tabstrip-brand:hover {
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+      color: var(--pulse-red-hot);
+    }
+    body[data-glow="on"] .tabstrip-brand svg {
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pulse-red) 60%, transparent));
+    }
+
+    .tabstrip .command-trigger {
+      flex: 0 0 auto;
+      width: 34px;
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: color-mix(in srgb, var(--pulse-red) 78%, var(--pulse-text-muted));
+      transition: background-color 110ms ease, color 110ms ease;
+    }
+    .tabstrip .command-trigger:hover,
+    .tabstrip .command-trigger:focus-visible {
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+      color: var(--pulse-red-hot);
+    }
+    .tabstrip .command-trigger[aria-expanded="true"] {
+      background: color-mix(in srgb, var(--pulse-red) 22%, var(--pulse-steel-3));
+      color: var(--pulse-text);
+    }
+
+    .titlebar-drag {
+      flex: 1 1 28px;
+      min-width: 16px;
+      height: 100%;
+      cursor: default;
+    }
+
+    .window-controls {
+      flex: 0 0 auto;
+      height: 100%;
+      display: flex;
+      align-items: stretch;
+    }
+    .win-btn {
+      width: 40px;
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: color-mix(in srgb, var(--pulse-red) 75%, var(--pulse-text-muted));
+      transition: background-color 110ms ease, color 110ms ease;
+    }
+    .win-btn:hover {
+      background: color-mix(in srgb, var(--pulse-red) 16%, var(--pulse-steel-2));
+      color: var(--pulse-red-hot);
+    }
+    .win-btn:active {
+      transform: none;
+      background: color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-3));
+    }
+    .win-btn.win-close { width: 42px; }
+    .win-btn.win-close:hover {
+      background: #e81123;
+      color: #ffffff;
+    }
+    .win-btn.win-close:active {
+      background: #c50f1f;
+      color: #ffffff;
+    }
+
+    .sidebar-titlebar { display: none; }
+
+    .tab-items {
+      flex: 0 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+      overscroll-behavior-x: contain;
+    }
+    .tab-items::-webkit-scrollbar { display: block; height: 4px; }
+    .tab-items::-webkit-scrollbar-track { background: transparent; }
+    .tab-items::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: var(--pulse-steel-5);
+    }
+
+    .tab {
+      position: relative;
+      flex: 0 0 auto;
+      min-width: 96px;
+      max-width: 220px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--pulse-text-muted);
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      animation: pulse-tab-in 140ms ease-out;
+    }
+    @keyframes pulse-tab-in {
+      from { opacity: 0; transform: translateY(-3px) scale(.97); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pulse-panel-in {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pulse-star-pop {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.24); }
+      100% { transform: scale(1); }
+    }
+    .panel:not([hidden]) { animation: pulse-panel-in 150ms ease-out; }
+    .is-popping { animation: pulse-star-pop 190ms ease-out; }
+    .tab:hover {
+      background: color-mix(in srgb, var(--pulse-red) 12%, var(--pulse-steel-2));
+      color: var(--pulse-text);
+    }
+    .tab.is-active {
+      border-color: color-mix(in srgb, var(--pulse-red) 75%, var(--pulse-steel-5));
+      background: color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-3));
+      color: var(--pulse-text);
+      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pulse-red-hot) 60%, transparent);
+    }
+    body[data-glow="on"] .tab.is-active {
+      box-shadow:
+        inset 0 1px 0 color-mix(in srgb, var(--pulse-red-hot) 60%, transparent),
+        0 0 12px color-mix(in srgb, var(--pulse-red) 30%, transparent);
+    }
+    .tab.is-sleeping { opacity: .72; border-style: dashed; border-color: var(--pulse-steel-4); }
+    .tab.is-sleeping:hover { opacity: .94; }
+    .tab.is-pinned { min-width: 38px; max-width: 44px; justify-content: center; }
+    .tab.is-pinned .tab-select { flex: 0 0 auto; padding: 0 4px; justify-content: center; }
+    .tab.is-pinned .tab-label,
+    .tab.is-pinned .tab-close { display: none; }
+    .tab.is-private {
+      border-color: rgba(168, 85, 247, .55);
+      background: color-mix(in srgb, #a855f7 16%, var(--pulse-steel-2));
+    }
+    .tab.is-private .tab-icon {
+      color: #c084fc;
+      border-color: rgba(168, 85, 247, .65);
+    }
+    .tab-audio {
+      flex: 0 0 auto;
+      width: 20px;
+      height: 20px;
+      margin-right: 1px;
+      border-radius: var(--pulse-radius-sm);
+      color: var(--pulse-text-muted);
+      font-size: 11px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tab-audio:hover { background: var(--pulse-steel-5); color: var(--pulse-text); }
+    .tab.is-dragging { opacity: .5; }
+    .address-badge.is-private { color: #d8b4fe; border-color: rgba(168, 85, 247, .65); }
+    .tab-sleep-dot {
+      flex: 0 0 auto;
+      padding: 0 4px;
+      margin-right: 2px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 999px;
+      color: var(--pulse-text-subtle);
+      font-family: var(--pulse-font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1.3;
+      text-transform: uppercase;
+    }
+
+    body[data-density="compact"] .tab { min-width: 82px; height: 24px; }
+    body[data-density="compact"] .tab-select { height: 22px; padding: 0 3px 0 7px; font-size: 12px; }
+    body[data-density="compact"] .toolbar { gap: 4px; padding: 0 8px; }
+    body[data-density="compact"] .toolbar button { width: 28px; height: 28px; font-size: 15px; }
+    body[data-density="compact"] .address-box { height: 30px; }
+    body[data-glow="on"] .brand {
+      text-shadow: 0 0 12px color-mix(in srgb, var(--pulse-red) 55%, transparent);
+    }
+
+    .tab-select {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 190px;
+      height: 26px;
+      padding: 0 4px 0 6px;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .tab-select:hover { color: var(--pulse-text); }
+    .tab-icon {
+      flex: 0 0 auto;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--pulse-steel-2);
+      border: 1px solid var(--pulse-steel-5);
+      color: var(--pulse-red);
+      font-family: var(--pulse-font-mono);
+      font-size: 9.5px;
+      font-weight: 800;
+      line-height: 1;
+    }
+    .favicon-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    body[data-layout="top"][data-bookmarks-bar="on"] #bookmarks-panel {
+      display: flex !important;
+      flex: 0 0 38px;
+      height: 38px;
+    }
+    body[data-layout="top"][data-bookmarks-bar="on"] #bookmarks-close {
+      display: none;
+    }
+    .bookmark-folder-chip {
+      flex: 0 0 auto;
+      height: 28px;
+      padding: 0 9px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--pulse-text);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    .bookmark-folder-chip:hover {
+      border-color: color-mix(in srgb, var(--pulse-red) 45%, transparent);
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+    }
+    .bookmark-edit-btn {
+      width: 18px;
+      height: 18px;
+      font-size: 11px;
+      border-radius: 3px;
+      color: var(--pulse-text-muted);
+      opacity: 0;
+      transition: opacity 110ms ease;
+    }
+    .bookmark-edit-btn:hover {
+      background: var(--pulse-steel-4);
+      color: var(--pulse-text);
+    }
+    #bookmarks-list li:hover .bookmark-edit-btn,
+    #bookmarks-list .bookmark-edit-btn:focus-visible {
+      opacity: 1;
+    }
+    .bookmark-inline-edit {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }
+    .bookmark-inline-edit input[type="text"] {
+      width: 120px;
+      height: 24px;
+      padding: 0 6px;
+      font-size: 11.5px;
+    }
+    #omnibox-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      margin: 0;
+      padding: 6px;
+      list-style: none;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+    }
+    .tab.is-active .tab-icon {
+      background: color-mix(in srgb, var(--pulse-red) 16%, var(--pulse-steel-1));
+      border-color: color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
+    }
+    .tab-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tab-close {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      margin-right: 3px;
+      border-radius: 3px;
+      color: var(--pulse-text-muted);
+      font-size: 15px;
+      line-height: 1;
+      opacity: .42;
+      transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease;
+    }
+    .tab:hover .tab-close,
+    .tab.is-active .tab-close,
+    .tab-close:focus-visible {
+      opacity: 1;
+    }
+    .tab-close:hover, .tab-close:focus-visible {
+      background: color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-4));
+      color: var(--pulse-text);
+    }
+
+    .tab-new {
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid color-mix(in srgb, var(--pulse-red) 35%, var(--pulse-steel-5));
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--pulse-red) 12%, var(--pulse-steel-2));
+      color: var(--pulse-red);
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .tab-new:hover, .tab-new:focus-visible {
+      border-color: var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 24%, var(--pulse-steel-3));
+      color: var(--pulse-red-hot);
+    }
+
+    .toolbar {
+      position: relative;
+      flex: 0 0 48px;
+      height: 48px;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0 10px;
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-5));
+      background: color-mix(in srgb, var(--pulse-red) 4%, var(--pulse-steel-1));
+    }
+    .toolbar-divider {
+      flex: 0 0 1px;
+      width: 1px;
+      height: 22px;
+      margin: 0 4px;
+      background: color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
+    }
+    body[data-glow="on"] .toolbar-divider {
+      box-shadow: 0 0 6px color-mix(in srgb, var(--pulse-red) 45%, transparent);
+    }
+
+    /* Zero idle CPU: hidden completely when not loading. */
+    .load-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      display: none;
+      pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--pulse-red), var(--pulse-red-hot), transparent);
+      background-size: 40% 100%;
+      background-repeat: no-repeat;
+      animation: pulse-load-slide 1s ease-in-out infinite;
+    }
+    .load-bar[data-loading="true"] { display: block; }
+    @keyframes pulse-load-slide {
+      0% { background-position: -45% 0; }
+      100% { background-position: 145% 0; }
+    }
+    .tab.is-loading .tab-icon {
+      border-color: var(--pulse-red);
+      color: var(--pulse-red-hot);
+    }
+
+    .brand {
+      flex: 0 0 auto;
+      margin-right: 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--pulse-red);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .1em;
+      line-height: 1;
+      text-transform: uppercase;
+    }
+    .brand-logo {
+      flex: 0 0 auto;
+      display: block;
+    }
+    body[data-glow="on"] .brand-logo {
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pulse-red) 55%, transparent));
+    }
+
+    .toolbar > button {
+      flex: 0 0 auto;
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      color: color-mix(in srgb, var(--pulse-red) 82%, var(--pulse-text-muted));
+      font-size: 16px;
+      line-height: 1;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .toolbar > button:hover, .toolbar > button:focus-visible {
+      border-color: color-mix(in srgb, var(--pulse-red) 45%, transparent);
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-3));
+      color: var(--pulse-red-hot);
+    }
+    .toolbar > button[aria-expanded="true"] {
+      border-color: var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 22%, var(--pulse-steel-3));
+      color: var(--pulse-text);
+      box-shadow: inset 0 0 0 1px var(--pulse-red);
+    }
+
+    form { flex: 1 1 auto; display: flex; min-width: 0; margin: 0 2px; }
+
+    .address-box {
+      flex: 1 1 auto;
+      height: 34px;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 6px 0 6px;
+      border: 1px solid color-mix(in srgb, var(--pulse-red) 24%, var(--pulse-steel-4));
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--pulse-bg) 72%, var(--pulse-steel-1));
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .address-search-icon {
+      flex: 0 0 auto;
+      color: color-mix(in srgb, var(--pulse-red) 62%, var(--pulse-text-subtle));
+      display: block;
+    }
+    .address-box:hover { border-color: color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-edge)); }
+    .address-box:focus-within {
+      border-color: var(--pulse-red);
+      background: var(--pulse-bg);
+    }
+    body[data-glow="on"] .address-box:focus-within {
+      box-shadow: 0 0 0 1px var(--pulse-red), 0 0 12px color-mix(in srgb, var(--pulse-red) 28%, transparent);
+    }
+
+    .address-badge {
+      flex: 0 0 auto;
+      padding: 2px 6px;
+      border-radius: 3px;
+      border: 1px solid color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-5));
+      background: color-mix(in srgb, var(--pulse-red) 10%, var(--pulse-steel-2));
+      color: var(--pulse-red-hot);
+      font-family: var(--pulse-font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: .05em;
+      line-height: 1.25;
+      text-transform: uppercase;
+    }
+    .address-badge[hidden] { display: none; }
+    .address-badge.is-local { color: var(--pulse-red); border-color: color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-5)); }
+    .address-badge.is-https { color: #6ee7b7; border-color: rgba(16, 185, 129, .42); }
+    .address-badge.is-http { color: #fcd34d; border-color: rgba(245, 158, 11, .45); }
+
+    input[type="text"] {
+      height: 36px;
+      width: 100%;
+      min-width: 0;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: var(--pulse-radius);
+      background: var(--pulse-steel-2);
+      padding: 0 10px;
+      color: var(--pulse-text);
+      user-select: text;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .address-box #address {
+      flex: 1 1 auto;
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      padding: 0 4px;
+      box-shadow: none;
+    }
+    .address-box #address:hover,
+    .address-box #address:focus {
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    input[type="text"]::placeholder { color: var(--pulse-text-muted); opacity: 1; }
+    input[type="text"]:hover { border-color: var(--pulse-steel-edge); }
+    input[type="text"]:focus { border-color: var(--pulse-red); background: var(--pulse-steel-1); }
+
+    /* Uniform Opera-GX-style pill toggle switches (zero stretching). */
+    input[type="checkbox"][role="switch"] {
+      position: relative;
+      flex: 0 0 32px;
+      width: 32px;
+      min-width: 32px;
+      height: 18px;
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--pulse-steel-edge);
+      border-radius: 999px;
+      background: var(--pulse-steel-4);
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    input[type="checkbox"][role="switch"]::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--pulse-text-muted);
+      transition: transform 140ms ease, background-color 140ms ease;
+    }
+    input[type="checkbox"][role="switch"]:checked {
+      border-color: var(--pulse-red);
+      background: var(--pulse-red);
+    }
+    input[type="checkbox"][role="switch"]:checked::after {
+      transform: translateX(14px);
+      background: var(--pulse-red-ink);
+    }
+    input[type="checkbox"][role="switch"]:hover:not(:disabled) {
+      border-color: var(--pulse-focus);
+    }
+    input[type="checkbox"][role="switch"]:disabled {
+      opacity: .42;
+      cursor: not-allowed;
+    }
+    .toolbar .command-trigger {
+      flex: 0 0 auto;
+      width: auto;
+      height: 24px;
+      padding: 0 7px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: var(--pulse-radius-sm);
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text-muted);
+      font-family: var(--pulse-font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .toolbar .command-trigger:hover,
+    .toolbar .command-trigger:focus-visible {
+      border-color: var(--pulse-red);
+      color: var(--pulse-text);
+      background: var(--pulse-steel-4);
+    }
+    .toolbar .zoom-badge {
+      flex: 0 0 auto;
+      width: auto;
+      height: 22px;
+      padding: 0 6px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 999px;
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text);
+      font-family: var(--pulse-font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .toolbar .zoom-badge[hidden] { display: none; }
+    .toolbar .zoom-badge:hover,
+    .toolbar .zoom-badge:focus-visible {
+      border-color: var(--pulse-red);
+      background: var(--pulse-steel-4);
+    }
+    .toolbar .address-bookmark {
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      border: 1px solid transparent;
+      border-radius: var(--pulse-radius-sm);
+      color: var(--pulse-text-muted);
+      font-size: 15px;
+      line-height: 1;
+    }
+    .toolbar .address-bookmark[aria-pressed="true"] {
+      color: var(--pulse-red);
+    }
+    .toolbar .address-bookmark:hover:not(:disabled),
+    .toolbar .address-bookmark:focus-visible {
+      border-color: var(--pulse-steel-5);
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text);
+    }
+    .toolbar .shield-badge {
+      flex: 0 0 auto;
+      width: auto;
+      height: 22px;
+      padding: 0 7px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 999px;
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text-muted);
+      font-family: var(--pulse-font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .toolbar .shield-badge[aria-pressed="true"] {
+      border-color: color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
+      color: var(--pulse-text);
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-3));
+    }
+    .toolbar .shield-badge:hover,
+    .toolbar .shield-badge:focus-visible {
+      border-color: var(--pulse-red);
+      background: var(--pulse-steel-4);
+    }
+    input::placeholder { color: var(--pulse-text-muted); opacity: 1; }
+    input:hover { border-color: var(--pulse-steel-edge); }
+    input:focus { border-color: var(--pulse-red); background: var(--pulse-steel-1); }
+
+    input[type="checkbox"] {
+      appearance: auto;
+      accent-color: var(--pulse-red);
+    }
+
+    #history-toggle {
+      flex: 0 0 auto;
+      width: 16px;
+      min-width: 16px;
+      height: 16px;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      font-size: 16px;
+    }
+
+    .status {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      max-width: 340px;
+      padding: 4px 12px;
+      border: 1px solid color-mix(in srgb, var(--pulse-red) 65%, var(--pulse-steel-5));
+      border-radius: 999px;
+      background: var(--pulse-steel-2);
+      color: var(--pulse-text);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, .55);
+      pointer-events: none;
+      z-index: 30;
+    }
+    .status:empty { display: none; }
+
+    .history-safety {
+      flex: 0 0 auto;
+      max-width: 108px;
+      min-width: 0;
+      color: var(--pulse-text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .02em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-safety[hidden] { display: none; }
+
+    .history-safety-panel {
+      flex: 0 0 auto;
+      margin: 0;
+      padding: 8px 12px;
+      color: var(--pulse-text);
+      font-size: 12px;
+      line-height: 1.35;
+      border-top: 1px solid var(--pulse-steel-4);
+      border-bottom: 1px solid var(--pulse-steel-4);
+      background: var(--pulse-steel-2);
+    }
+    .history-safety-panel[hidden] { display: none; }
+
+    /* Fixed native child bounds: never overlay or resize a panel. */
+    .panel {
+      flex: 0 0 220px;
+      height: 220px;
+      width: 100%;
+      max-width: 100%;
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-bottom: 1px solid var(--pulse-steel-5);
+      background: var(--pulse-steel-1);
+    }
+    .panel[hidden] { display: none; }
+
+    .panel-header {
+      flex: 0 0 auto;
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--pulse-space-2);
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--pulse-steel-4);
+      background: var(--pulse-steel-2);
+    }
+    .panel-header h2 {
+      min-width: 0;
+      margin: 0;
+      color: var(--pulse-text);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .03em;
+      line-height: 1.2;
+      text-transform: uppercase;
+    }
+    .panel-header span {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .panel-header button {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--pulse-radius-sm);
+      color: var(--pulse-text-muted);
+    }
+    .panel-header .header-action {
+      width: auto;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid var(--pulse-steel-5);
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text);
+      font-size: 11.5px;
+      font-weight: 600;
+      margin-right: 4px;
+    }
+    .panel-header .header-action:hover:not(:disabled) {
+      border-color: var(--pulse-red);
+      background: var(--pulse-steel-4);
+    }
+    .panel-header button:hover, .panel-header button:focus-visible {
+      background: var(--pulse-steel-4);
+      color: var(--pulse-text);
+    }
+    .panel-header button:disabled { opacity: .48; cursor: not-allowed; }
+
+    #bookmarks-list,
+    #history-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+      margin: 0;
+      padding: 6px;
+      list-style: none;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+      scrollbar-gutter: stable;
+    }
+    /* Top mode: Opera-GX-style ultra-clean flat Bookmarks Bar (52px). */
+    #bookmarks-panel {
+      flex: 0 0 52px;
+      height: 52px;
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 35%, var(--pulse-steel-5));
+      background: var(--pulse-bg);
+      overflow: hidden;
+    }
+    #bookmarks-panel .panel-header {
+      order: 2;
+      flex: 0 0 auto;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+    #bookmarks-panel .panel-header h2 {
+      display: none;
+    }
+    #bookmarks-list {
+      order: 1;
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 4px;
+      padding: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-gutter: auto;
+    }
+    #bookmarks-list:empty {
+      display: none;
+    }
+    #bookmarks-list li {
+      flex: 0 0 auto;
+      max-width: 210px;
+      height: 30px;
+      padding: 0 4px 0 6px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    #bookmarks-list li:hover {
+      border-color: color-mix(in srgb, var(--pulse-red) 38%, transparent);
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+    }
+    #bookmarks-list .bookmark-open {
+      height: 100%;
+      padding: 0 2px 0 0;
+      gap: 6px;
+    }
+    #bookmarks-list .bookmark-open:hover,
+    #bookmarks-list .bookmark-open:focus-visible {
+      background: transparent;
+    }
+    #bookmarks-list .bookmark-monogram {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      border-radius: 3px;
+      font-size: 10px;
+    }
+    #bookmarks-list .bookmark-title {
+      font-size: 12px;
+      font-weight: 500;
+    }
+    #bookmarks-panel #bookmarks-list .bookmark-url {
+      display: none;
+    }
+    #bookmarks-list .bookmark-remove-item {
+      width: 18px;
+      height: 18px;
+      font-size: 13px;
+      opacity: 0;
+      transition: opacity 110ms ease;
+    }
+    #bookmarks-list li:hover .bookmark-remove-item,
+    #bookmarks-list .bookmark-remove-item:focus-visible {
+      opacity: 1;
+    }
+    #bookmarks-empty {
+      order: 1;
+      flex: 1 1 auto;
+      min-width: 0;
+      padding: 0;
+      text-align: left;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #bookmarks-error {
+      order: 1;
+      flex: 0 1 auto;
+      padding: 3px 8px;
+      border: 1px solid var(--pulse-danger);
+      border-radius: 999px;
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #history-list:empty { flex: 0 0 auto; padding: 0; }
+
+    #history-list li {
+      min-width: 0;
+      padding: 5px 6px;
+      border-radius: var(--pulse-radius-sm);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    #history-list li { align-items: flex-start; }
+    #bookmarks-list li:hover, #history-list li:hover { background: var(--pulse-steel-3); }
+
+    .bookmark-open {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-radius: var(--pulse-radius-sm);
+      padding: 5px 8px;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    .bookmark-monogram {
+      flex: 0 0 26px;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-5));
+      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-1));
+      color: var(--pulse-red);
+      font: 800 12px/1 var(--pulse-font-mono);
+    }
+    .bookmark-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    #history-list .bookmark-open {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+    }
+    .bookmark-open:hover, .bookmark-open:focus-visible { background: var(--pulse-steel-4); }
+
+    .bookmark-remove-item {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      border-radius: var(--pulse-radius-sm);
+      color: var(--pulse-text-muted);
+      font-size: 15px;
+      line-height: 1;
+    }
+    .bookmark-remove-item:hover, .bookmark-remove-item:focus-visible {
+      background: var(--pulse-steel-4);
+      color: var(--pulse-text);
+    }
+    .bookmark-remove-item:disabled { opacity: .48; cursor: not-allowed; }
+
+    #bookmarks-list .bookmark-title,
+    #bookmarks-list .bookmark-url {
+      display: block;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #bookmarks-list .bookmark-title { color: var(--pulse-text); font-weight: 600; }
+    #bookmarks-list .bookmark-url { color: var(--pulse-text-muted); font-size: 12px; }
+
+    #history-list .bookmark-url,
+    #history-list .bookmark-title { display: block; min-width: 0; overflow-wrap: anywhere; }
+    #history-list .bookmark-url { color: var(--pulse-text); font-family: var(--pulse-font-mono); font-size: 11.5px; line-height: 1.4; }
+    #history-list .bookmark-title { margin-top: 2px; color: var(--pulse-text-muted); font-size: 11px; }
+
+    .empty {
+      flex: 0 0 auto;
+      margin: 0;
+      padding: 14px 12px;
+      color: var(--pulse-text-muted);
+      font-size: 12px;
+      line-height: 1.45;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    .empty[hidden] { display: none; }
+
+    .bookmarks-error {
+      flex: 0 0 auto;
+      margin: 0;
+      padding: 8px 12px;
+      border-top: 1px solid var(--pulse-steel-4);
+      color: var(--pulse-danger);
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .bookmarks-error[hidden] { display: none; }
+
+    .history-toggle {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 8px 12px;
+      color: var(--pulse-text);
+      font-size: 12px;
+      line-height: 1.35;
+      cursor: pointer;
+    }
+    .history-toggle:hover { background: var(--pulse-steel-3); }
+
+    .history-disclosure {
+      flex: 0 0 auto;
+      min-width: 0;
+      margin: 0;
+      padding: 8px 12px;
+      border-top: 1px solid var(--pulse-steel-4);
+      border-bottom: 1px solid var(--pulse-steel-4);
+      color: var(--pulse-text-muted);
+      font-size: 11px;
+      line-height: 1.45;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+    .history-disclosure strong { color: var(--pulse-text); font-weight: 700; }
+    .history-disclosure code {
+      color: var(--pulse-text);
+      font-family: var(--pulse-font-mono);
+      font-size: inherit;
+      overflow-wrap: anywhere;
+    }
+
+    /* History and Customize panels scroll inside the fixed 220px height. */
+    #history-panel,
+    #customize-panel {
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+      scrollbar-gutter: stable;
+    }
+    #history-panel .history-disclosure { flex: 0 0 auto; }
+    #history-panel .bookmarks-error { flex: 0 0 auto; }
+    #history-panel .empty { flex: 0 0 auto; }
+    #history-list { min-height: 48px; }
+
+    .customize-tabs {
+      flex: 0 1 auto;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+    }
+    .panel-header .customize-tab {
+      width: auto;
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--pulse-text-muted);
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .panel-header .customize-tab[aria-selected="true"] {
+      border-color: var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 18%, var(--pulse-steel-3));
+      color: var(--pulse-text);
+    }
+    .customize-pane {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding: 12px;
+      align-items: stretch;
+    }
+    .customize-pane.is-single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .customize-pane[hidden] { display: none; }
+    .customize-section {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px;
+      border: 1px solid var(--pulse-steel-4);
+      border-radius: var(--pulse-radius);
+      background: var(--pulse-steel-2);
+    }
+    .customize-section-top {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .perm-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+    }
+    .find-guide {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .find-guide-card {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      padding: 14px 20px;
+      border: 1px solid var(--pulse-steel-4);
+      border-radius: var(--pulse-radius);
+      background: var(--pulse-steel-2);
+      color: var(--pulse-text-muted);
+      font-size: 12.5px;
+    }
+    .find-guide-card kbd {
+      display: inline-block;
+      padding: 2px 7px;
+      margin-right: 4px;
+      border: 1px solid var(--pulse-steel-edge);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--pulse-steel-4);
+      color: var(--pulse-text);
+      font: 700 11px/1.3 var(--pulse-font-mono);
+    }
+    .download-status {
+      color: var(--pulse-text-muted);
+      font-family: var(--pulse-font-mono);
+      font-size: 11px;
+    }
+    .download-status.is-completed { color: #6ee7b7; }
+    .download-status.is-downloading { color: var(--pulse-red-hot); }
+    .download-status.is-failed { color: var(--pulse-danger); }
+    .customize-section h3 {
+      margin: 0;
+      color: var(--pulse-text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .preset-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      padding: 6px 8px;
+      border: 1px solid var(--pulse-steel-4);
+      border-radius: var(--pulse-radius-sm);
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .preset-btn:hover { background: var(--pulse-steel-4); color: var(--pulse-text); border-color: var(--pulse-steel-5); }
+    .preset-btn[aria-pressed="true"] {
+      border-color: var(--pulse-red);
+      color: var(--pulse-text);
+      background: var(--pulse-steel-4);
+      box-shadow: inset 0 0 0 1px var(--pulse-red);
+    }
+    .preset-dot {
+      flex: 0 0 auto;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, .28);
+    }
+    .customize-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-width: 0;
+    }
+    .customize-inline-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--pulse-text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    #accent-picker {
+      flex: 0 0 auto;
+      width: 34px;
+      height: 24px;
+      padding: 1px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: var(--pulse-radius-sm);
+      background: var(--pulse-steel-3);
+      cursor: pointer;
+    }
+    .action-btn {
+      padding: 5px 10px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: var(--pulse-radius-sm);
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .action-btn:hover:not(:disabled) {
+      border-color: var(--pulse-red);
+      background: var(--pulse-steel-4);
+    }
+    .action-btn-accent {
+      border-color: var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 18%, var(--pulse-steel-3));
+    }
+    .perf-summary {
+      margin: 0;
+      color: var(--pulse-text);
+      font-family: var(--pulse-font-mono);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    #sleep-select,
+    #search-engine-select,
+    #tracking-select {
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: var(--pulse-radius-sm);
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text);
+      font: inherit;
+      font-size: 12px;
+    }
+    .customize-hint {
+      margin: 0;
+      color: var(--pulse-text-muted);
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    #command-panel .panel-header {
+      gap: 8px;
+      padding: 6px 10px;
+    }
+    #command-input {
+      flex: 1 1 auto;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 12.5px;
+    }
+    #command-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      margin: 0;
+      padding: 6px;
+      list-style: none;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+      scrollbar-gutter: stable;
+    }
+    #command-list:empty { flex: 0 0 auto; padding: 0; }
+    .command-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border: 1px solid transparent;
+      border-radius: var(--pulse-radius-sm);
+      background: transparent;
+      color: var(--pulse-text);
+      text-align: left;
+      font-size: 12.5px;
+    }
+    .command-item:hover,
+    .command-item.is-selected {
+      background: var(--pulse-steel-3);
+      border-color: var(--pulse-red);
+    }
+    .command-kind {
+      flex: 0 0 auto;
+      min-width: 66px;
+      padding: 1px 6px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 999px;
+      color: var(--pulse-text-subtle);
+      font-family: var(--pulse-font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      text-align: center;
+      text-transform: uppercase;
+    }
+    .command-item.is-selected .command-kind {
+      color: var(--pulse-red);
+      border-color: color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
+    }
+    .command-title {
+      flex: 0 1 auto;
+      min-width: 0;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .command-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      color: var(--pulse-text-muted);
+      font-family: var(--pulse-font-mono);
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: right;
+    }
+
+    #find-panel {
+      flex: 0 0 52px;
+      height: 52px;
+    }
+    #find-panel .panel-header {
+      min-height: 51px;
+      height: 51px;
+      gap: 8px;
+      padding: 0 12px;
+      border-bottom: 0;
+    }
+    #find-input {
+      flex: 1 1 auto;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 12.5px;
+    }
+    #find-counts {
+      flex: 0 0 auto;
+      min-width: 52px;
+      color: var(--pulse-text-muted);
+      font-family: var(--pulse-font-mono);
+      font-size: 11.5px;
+      text-align: center;
+    }
+    .find-shortcuts {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--pulse-text-subtle);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .find-shortcuts kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      border: 1px solid var(--pulse-steel-edge);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text-muted);
+      font: 700 10px/1.3 var(--pulse-font-mono);
+    }
+    @media (max-width: 680px) {
+      .find-shortcuts { display: none; }
+    }
+    #downloads-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      margin: 0;
+      padding: 6px;
+      list-style: none;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+      scrollbar-gutter: stable;
+    }
+    #downloads-list:empty { flex: 0 0 auto; padding: 0; }
+    .download-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: var(--pulse-radius-sm);
+    }
+    .download-item:hover { background: var(--pulse-steel-3); }
+    .download-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .download-name {
+      color: var(--pulse-text);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .download-status {
+      color: var(--pulse-text-muted);
+      font-family: var(--pulse-font-mono);
+      font-size: 11px;
+    }
+
+    /* Global, visible keyboard focus; never remove it. */
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    [role="switch"]:focus-visible,
+    .bookmark-open:focus-visible,
+    .bookmark-remove-item:focus-visible,
+    .panel-header button:focus-visible {
+      outline: 2px solid var(--pulse-focus);
+      outline-offset: 2px;
+      outline-style: solid;
+    }
+    .tabstrip :focus-visible,
+    .panel :focus-visible { outline-offset: -2px; }
+    .toolbar :focus-visible { outline-offset: 2px; }
+    .bookmark-open:focus-visible, .bookmark-remove-item:focus-visible { outline-offset: -2px; }
+
+    /* Vertical Sidebar Layout (Arc / Zen / Opera GX style, zero extra WebView2 processes). */
+    body[data-layout="sidebar"] {
+      border-right: 1px solid var(--pulse-steel-5);
+    }
+    body[data-layout="sidebar"] .sidebar-titlebar {
+      order: 0;
+      flex: 0 0 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      padding: 0 0 0 10px;
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 50%, var(--pulse-steel-5));
+      background: var(--pulse-bg);
+    }
+    body[data-layout="sidebar"] .sidebar-titlebar .brand {
+      margin-right: 0;
+      font-size: 11px;
+      letter-spacing: .08em;
+    }
+    body[data-layout="sidebar"] .sidebar-titlebar .win-btn {
+      width: 32px;
+    }
+    body[data-layout="sidebar"] .tabstrip-brand,
+    body[data-layout="sidebar"] .tabstrip .command-trigger,
+    body[data-layout="sidebar"] .tabstrip .titlebar-drag,
+    body[data-layout="sidebar"] .tabstrip .window-controls,
+    body[data-layout="sidebar"] .toolbar-divider {
+      display: none;
+    }
+    body[data-layout="sidebar"] .toolbar {
+      order: 1;
+      flex: 0 0 auto;
+      height: auto;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 2px;
+      padding: 6px 8px;
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 30%, var(--pulse-steel-4));
+    }
+    body[data-layout="sidebar"] .toolbar > button {
+      order: 2;
+      width: 26px;
+      height: 26px;
+      font-size: 14px;
+    }
+    body[data-layout="sidebar"] #address-form {
+      order: 3;
+      flex: 1 0 100%;
+      margin-top: 6px;
+    }
+    body[data-layout="sidebar"] .address-box {
+      height: 32px;
+      gap: 4px;
+      padding: 0 4px 0 6px;
+    }
+    body[data-layout="sidebar"] .address-badge,
+    body[data-layout="sidebar"] .toolbar .command-trigger {
+      display: none;
+    }
+    body[data-layout="sidebar"] .toolbar .shield-badge {
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      padding: 0 5px;
+      font-size: 9.5px;
+    }
+    body[data-layout="sidebar"] .toolbar .address-bookmark {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      font-size: 14px;
+    }
+    body[data-layout="sidebar"] .status:empty { display: none; }
+    body[data-layout="sidebar"] .status:not(:empty) {
+      position: fixed;
+      left: 8px;
+      right: 8px;
+      top: auto;
+      bottom: 8px;
+      transform: none;
+      max-width: none;
+      text-align: center;
+    }
+    body[data-layout="sidebar"] .history-safety:not([hidden]) {
+      order: 4;
+      flex: 1 0 100%;
+      max-width: 100%;
+      margin-top: 4px;
+    }
+    body[data-layout="sidebar"] #bookmarks-panel {
+      flex: 0 0 58%;
+      height: 58%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+      padding: 0;
+    }
+    body[data-layout="sidebar"] #bookmarks-panel .panel-header {
+      order: 0;
+      min-height: 40px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--pulse-steel-4);
+      background: var(--pulse-steel-2);
+    }
+    body[data-layout="sidebar"] #bookmarks-panel .panel-header h2 {
+      display: block;
+    }
+    body[data-layout="sidebar"] #bookmarks-list {
+      order: 1;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      padding: 6px;
+      overflow-x: hidden;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
+    body[data-layout="sidebar"] #bookmarks-list li {
+      flex: 0 0 auto;
+      max-width: none;
+      height: auto;
+      padding: 5px 6px;
+      border: 0;
+      border-radius: var(--pulse-radius-sm);
+      background: transparent;
+      display: flex;
+    }
+    body[data-layout="sidebar"] #bookmarks-list li:hover {
+      background: var(--pulse-steel-3);
+    }
+    body[data-layout="sidebar"] #bookmarks-list .bookmark-open {
+      height: auto;
+      padding: 5px 8px;
+      gap: 10px;
+    }
+    body[data-layout="sidebar"] #bookmarks-list .bookmark-monogram {
+      flex: 0 0 26px;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    body[data-layout="sidebar"] #bookmarks-panel #bookmarks-list .bookmark-url {
+      display: block;
+    }
+    body[data-layout="sidebar"] #bookmarks-list .bookmark-remove-item {
+      width: 24px;
+      height: 24px;
+      font-size: 15px;
+      opacity: 1;
+    }
+    body[data-layout="sidebar"] #bookmarks-empty {
+      padding: 14px 12px;
+      text-align: center;
+      white-space: normal;
+    }
+    body[data-layout="sidebar"] #bookmarks-error {
+      padding: 8px 12px;
+      border: 0;
+      border-top: 1px solid var(--pulse-steel-4);
+      border-radius: 0;
+      white-space: normal;
+    }
+    body[data-layout="sidebar"] .tabstrip {
+      order: 2;
+      flex: 1 1 auto;
+      height: auto;
+      min-height: 0;
+      flex-direction: column;
+      align-items: stretch;
+      padding: 8px;
+      gap: 6px;
+      border-bottom: 0;
+      background: var(--pulse-bg);
+    }
+    body[data-layout="sidebar"] .tab-items {
+      flex: 1 1 auto;
+      min-height: 0;
+      flex-direction: column;
+      align-items: stretch;
+      overflow-x: hidden;
+      overflow-y: auto;
+      gap: 4px;
+    }
+    body[data-layout="sidebar"] .tab {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+      height: 32px;
+    }
+    body[data-layout="sidebar"] .tab.is-active {
+      box-shadow: inset 3px 0 0 var(--pulse-red), inset 0 1px 0 var(--pulse-steel-5);
+    }
+    body[data-layout="sidebar"][data-glow="on"] .tab.is-active {
+      box-shadow:
+        inset 3px 0 0 var(--pulse-red),
+        inset 0 1px 0 var(--pulse-steel-5),
+        0 2px 10px color-mix(in srgb, var(--pulse-red) 24%, transparent);
+    }
+    body[data-layout="sidebar"] .tab.is-pinned {
+      min-width: 0;
+      max-width: none;
+      justify-content: flex-start;
+    }
+    body[data-layout="sidebar"] .tab.is-pinned .tab-label {
+      display: block;
+    }
+    body[data-layout="sidebar"] .tab-select {
+      max-width: none;
+      flex: 1 1 auto;
+      height: 30px;
+    }
+    body[data-layout="sidebar"] .tab-new {
+      width: 100%;
+      height: 32px;
+      border: 1px dashed var(--pulse-steel-5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 15px;
+    }
+    body[data-layout="sidebar"] .tab-new::after {
+      content: "New tab";
+      font-size: 12px;
+      font-weight: 600;
+    }
+    body[data-layout="sidebar"] .panel {
+      order: 3;
+      flex: 0 0 58%;
+      height: 58%;
+      border-top: 1px solid var(--pulse-steel-5);
+      border-bottom: 0;
+    }
+    body[data-layout="sidebar"] #find-panel {
+      flex: 0 0 auto;
+      height: auto;
+    }
+    body[data-layout="sidebar"] #find-panel .panel-header {
+      height: auto;
+      min-height: 44px;
+      flex-wrap: wrap;
+      padding: 8px;
+      gap: 6px;
+    }
+    body[data-layout="sidebar"] #find-input {
+      flex: 1 0 100%;
+      height: 30px;
+    }
+    body[data-layout="sidebar"] .find-shortcuts {
+      display: none;
+    }
+    body[data-layout="sidebar"] .customize-pane {
+      grid-template-columns: 1fr;
+      padding: 8px;
+      gap: 8px;
+    }
+    body[data-layout="sidebar"] .preset-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    body[data-layout="sidebar"] .perm-grid {
+      grid-template-columns: 1fr;
+    }
+    body[data-layout="sidebar"] #customize-panel .panel-header {
+      align-items: flex-start;
+      padding: 8px;
+      gap: 6px;
+    }
+    body[data-layout="sidebar"] .customize-tabs {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      overflow-x: visible;
+      gap: 4px;
+    }
+    body[data-layout="sidebar"] .panel-header .customize-tab {
+      height: 24px;
+      padding: 0 8px;
+      font-size: 10.5px;
+    }
+
+    /* Compact desktop width; native minimum width is 560px. Keep 38/48/52/220 heights. */
+    @media (max-width: 560px) {
+      body { font-size: 13px; }
+
+      .tabstrip { gap: 3px; padding: 0 0 0 6px; }
+      .tab { min-width: 88px; max-width: 180px; }
+      .tab-select { max-width: 150px; font-size: 12px; }
+      .tab-new { width: 26px; }
+      .tabstrip .command-trigger { width: 28px; }
+      .win-btn { width: 32px; }
+      .win-btn.win-close { width: 34px; }
+
+      .toolbar { gap: 2px; padding: 0 4px; }
+      .toolbar > button { width: 28px; height: 28px; font-size: 15px; }
+      .toolbar-divider, .address-search-icon { display: none; }
+      .brand { margin-right: 2px; }
+      .brand-text { display: none; }
+      input { padding: 0 9px; }
+      .status { max-width: 84px; font-size: 11px; }
+      .customize-grid { grid-template-columns: 1fr; padding: 8px 10px; gap: 8px; }
+      .preset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .address-badge, .toolbar .command-trigger, .toolbar .zoom-badge, .toolbar .address-bookmark, .toolbar .shield-badge { display: none; }
+
+      .panel-header { padding: 8px 10px; }
+      .panel-header h2 { font-size: 11px; }
+
+      #bookmarks-list, #history-list { padding: 5px; scrollbar-gutter: stable; }
+      #bookmarks-list li, #history-list li { padding: 5px; gap: 5px; }
+      .bookmark-open { padding: 4px 5px; }
+      .bookmark-remove-item { width: 24px; height: 24px; }
+
+      .history-toggle { padding: 7px 10px; }
+      .history-disclosure { padding: 8px 10px; font-size: 11px; }
+      .bookmarks-error { padding: 8px 10px; font-size: 11px; }
+      .empty { padding: 12px 10px; }
+    }
+
+    @media (prefers-contrast: more) {
+      :root {
+        --pulse-steel-edge: #aeb6c3;
+        --pulse-text-muted: #d7dce5;
+        --pulse-text-subtle: #c1c7d0;
+      }
+      .tab, .toolbar button, .panel, input, .address-box, .command-item, .bookmark-open, .bookmark-remove-item, .panel-header button {
+        border-color: var(--pulse-steel-edge);
+      }
+      .tab.is-active { border-color: var(--pulse-focus); }
+      .history-disclosure { border-color: var(--pulse-steel-edge); }
+      button:focus-visible, input:focus-visible { outline-width: 3px; }
+    }
+
+    @media (forced-colors: active) {
+      :root { color-scheme: light dark; }
+
+      body, .tabstrip, .toolbar, .panel, .panel-header, .tab, .toolbar button, .panel-header button, input, .bookmark-open, .bookmark-remove-item {
+        background: Canvas;
+        color: CanvasText;
+        border-color: CanvasText;
+        box-shadow: none;
+        forced-color-adjust: auto;
+      }
+
+      button { background: ButtonFace; color: ButtonText; border-color: ButtonText; }
+      .tab.is-active, .toolbar button[aria-expanded="true"] {
+        border: 2px solid Highlight;
+        box-shadow: none;
+      }
+      .tab.is-active { background: Canvas; color: CanvasText; }
+      .tab.is-active .tab-select { color: CanvasText; }
+      .toolbar button[aria-expanded="true"] { background: Highlight; color: HighlightText; border-color: Highlight; }
+      input { background: Canvas; color: CanvasText; border-color: CanvasText; }
+      .address-box, .address-badge, .toolbar .command-trigger, .command-item { background: Canvas; color: CanvasText; border-color: CanvasText; box-shadow: none; }
+      .command-item.is-selected { background: Highlight; color: HighlightText; border-color: Highlight; }
+      input::placeholder { color: CanvasText; opacity: 1; }
+      input[type="checkbox"] { accent-color: Highlight; }
+      .brand, .history-disclosure strong, .history-disclosure code { color: CanvasText; }
+      .history-disclosure, .empty, #bookmarks-list .bookmark-url, #history-list .bookmark-title { color: CanvasText; }
+      .bookmarks-error, .status { color: CanvasText; }
+      button:disabled, input:disabled, .bookmark-remove-item:disabled { color: GrayText; border-color: GrayText; opacity: 1; }
+      button:focus-visible, input:focus-visible, [role="switch"]:focus-visible { outline: 3px solid Highlight; }
+      ::selection { background: Highlight; color: HighlightText; }
+      .tab-items, #bookmarks-list, #history-list, #history-panel { scrollbar-color: auto; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+      }
+      button:not(:disabled):active { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sidebar-titlebar" id="sidebar-titlebar">
+    <span class="brand" aria-label="Pulse Browser"><svg class="brand-logo" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-text">PULSE</span></span>
+    <div class="titlebar-drag" data-win-drag="true" aria-hidden="true"></div>
+    <div class="window-controls" role="group" aria-label="Window controls">
+      <button type="button" class="win-btn" data-win-action="minimize" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 5h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      <button type="button" class="win-btn" data-win-action="maximize" aria-label="Maximize window" title="Maximize"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+      <button type="button" class="win-btn win-close" data-win-action="close" aria-label="Close window" title="Close"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    </div>
+  </div>
+  <nav class="tabstrip" aria-label="Tabs">
+    <button type="button" class="tabstrip-brand" data-action="home" aria-label="Pulse Home" title="Start page (Alt+Home)"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="tab-items" id="tab-items" role="tablist" aria-label="Open tabs"></div>
+    <button class="tab-new" id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+    <div class="titlebar-drag" id="titlebar-drag" data-win-drag="true" aria-hidden="true"></div>
+    <button type="button" class="command-trigger" id="command-trigger" aria-label="Command palette" title="Search tabs &amp; commands (Ctrl+K)" aria-expanded="false" aria-controls="command-panel"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg></button>
+    <div class="window-controls" role="group" aria-label="Window controls">
+      <button type="button" class="win-btn" id="win-minimize" data-win-action="minimize" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 5h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
+      <button type="button" class="win-btn" id="win-maximize" data-win-action="maximize" aria-label="Maximize window" title="Maximize"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
+      <button type="button" class="win-btn win-close" id="win-close" data-win-action="close" aria-label="Close window" title="Close"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.2"/></svg></button>
+    </div>
+  </nav>
+  <div class="toolbar">
+    <button type="button" data-action="back" aria-label="Go back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg></button>
+    <button type="button" data-action="forward" aria-label="Go forward" title="Forward (Alt+Right)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg></button>
+    <button type="button" data-action="reload" aria-label="Reload" title="Reload (Ctrl+R)"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9L16 8"/><path d="M16 4v4h-4"/></svg></button>
+    <form id="address-form">
+      <div class="address-box">
+        <span class="address-badge is-local" id="address-badge" aria-hidden="true">LOCAL</span>
+        <svg class="address-search-icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+        <input id="address" type="text" aria-label="Search or enter address" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
+        <button type="button" class="zoom-badge" id="zoom-badge" aria-label="Reset page zoom" title="Reset zoom (Ctrl+0)" hidden>100%</button>
+        <button type="button" class="shield-badge" id="shield-badge" aria-label="Toggle Pulse Shield ad blocker" title="Pulse Shield: Active (click to toggle)" aria-pressed="true">&#128737;&#65038; 0</button>
+        <button type="button" class="address-bookmark" id="address-bookmark" aria-label="Bookmark current page" title="Bookmark current page" aria-pressed="false">&#9734;</button>
+      </div>
+    </form>
+    <span class="toolbar-divider" aria-hidden="true"></span>
+    <button type="button" id="bookmarks-button" aria-label="Bookmarks" title="Bookmarks bar (Ctrl+D)" aria-expanded="false" aria-controls="bookmarks-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg></button>
+    <button type="button" id="history-button" aria-label="History" title="History (Ctrl+H)" aria-expanded="false" aria-controls="history-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></button>
+    <button type="button" id="downloads-button" aria-label="Downloads" title="Downloads (Ctrl+J)" aria-expanded="false" aria-controls="downloads-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg></button>
+    <button type="button" id="customize-button" aria-label="Customize and Performance" title="Easy Setup &amp; Performance (Ctrl+,)" aria-expanded="false" aria-controls="customize-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></button>
+    <span class="status" id="status" role="status" aria-live="polite"></span>
+    <span class="history-safety" id="history-safety" role="status" aria-live="polite" hidden></span>
+    <div class="load-bar" id="load-bar" data-loading="false" aria-hidden="true"></div>
+  </div>
+  <nav class="panel" id="bookmarks-panel" aria-label="Bookmarks" hidden>
+    <div class="panel-header">
+      <h2>Bookmarks</h2>
+      <span>
+        <button type="button" id="bookmark-add" aria-label="Add current page to bookmarks" title="Add current page" aria-pressed="false">&#9734;</button>
+        <button type="button" id="bookmark-remove" aria-label="Remove current page from bookmarks" title="Remove current page" hidden>&#9733;</button>
+        <button type="button" id="bookmarks-close" aria-label="Close bookmarks" title="Close bookmarks">&#10005;</button>
+      </span>
+    </div>
+    <p class="bookmarks-error" id="bookmarks-error" role="alert" hidden></p>
+    <ul id="bookmarks-list" aria-label="Bookmarks"></ul>
+    <p class="empty" id="bookmarks-empty">No bookmarks &#8212; click &#9734; in the address bar to save a page</p>
+  </nav>
+  <nav class="panel" id="omnibox-panel" aria-label="Address suggestions" hidden>
+    <ul id="omnibox-list" role="listbox" aria-label="Address suggestions"></ul>
+  </nav>
+  <nav class="panel" id="history-panel" aria-label="History" hidden>
+    <div class="panel-header">
+      <h2>History</h2>
+      <span>
+        <button type="button" class="header-action" id="history-clear" aria-label="Clear all history" title="Clear all history" disabled>Clear</button>
+        <button type="button" id="history-close" aria-label="Close history" title="Close history">&#10005;</button>
+      </span>
+    </div>
+    <p class="history-safety-panel" id="history-safety-panel" role="status" aria-live="polite" hidden></p>
+    <label class="history-toggle">
+      <input type="checkbox" id="history-toggle" role="switch" aria-checked="false" aria-label="Remember history (opt-in)">
+      Remember history (opt-in; session default off)
+    </label>
+    <p class="history-disclosure">When enabled, successful <code>http</code>/<code>https</code> visits store <strong>normalized URL incl. query locally</strong> at <code>%LOCALAPPDATA%\Pulse Browser\history.json</code>, fragment removed, + timestamp. Queries may contain sensitive data. <strong>Not private mode</strong>; WebView2 separately stores cookies/cache/site data in <code>%LOCALAPPDATA%\Pulse Browser\WebView2</code>. Default OFF each launch. Delete entry/all. Disabling stops future recording; does not delete WebView2.</p>
+    <p class="bookmarks-error" id="history-error" role="alert" hidden></p>
+    <ul id="history-list" aria-label="History"></ul>
+    <p class="empty" id="history-empty">No history</p>
+  </nav>
+  <nav class="panel" id="customize-panel" aria-label="Customize and Performance" hidden>
+    <div class="panel-header">
+      <div class="customize-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" class="customize-tab" data-customize-tab="theme" role="tab" aria-selected="true">Theme</button>
+        <button type="button" class="customize-tab" data-customize-tab="shield" role="tab" aria-selected="false">Shield &amp; RAM</button>
+        <button type="button" class="customize-tab" data-customize-tab="privacy" role="tab" aria-selected="false">Privacy &amp; Sites</button>
+        <button type="button" class="customize-tab" data-customize-tab="tools" role="tab" aria-selected="false">Search &amp; Import</button>
+      </div>
+      <span>
+        <button type="button" id="customize-close" aria-label="Close customize panel" title="Close customize panel">&#10005;</button>
+      </span>
+    </div>
+    <p class="bookmarks-error" id="prefs-error" role="alert" hidden></p>
+
+    <div class="customize-pane is-single" data-customize-pane="theme">
+      <section class="customize-section" aria-label="Appearance">
+        <div class="customize-section-top">
+          <h3>Theme Preset</h3>
+          <div class="preset-grid" id="preset-grid">
+            <button type="button" class="preset-btn" data-preset="pulse-crimson" aria-pressed="true"><span class="preset-dot" style="background:#ff4d5f"></span>Crimson</button>
+            <button type="button" class="preset-btn" data-preset="cyber-cyan" aria-pressed="false"><span class="preset-dot" style="background:#22d3ee"></span>Cyan</button>
+            <button type="button" class="preset-btn" data-preset="neon-violet" aria-pressed="false"><span class="preset-dot" style="background:#a855f7"></span>Violet</button>
+            <button type="button" class="preset-btn" data-preset="toxic-emerald" aria-pressed="false"><span class="preset-dot" style="background:#10b981"></span>Emerald</button>
+            <button type="button" class="preset-btn" data-preset="solar-amber" aria-pressed="false"><span class="preset-dot" style="background:#f59e0b"></span>Amber</button>
+            <button type="button" class="preset-btn" data-preset="frost-minimal" aria-pressed="false"><span class="preset-dot" style="background:#94a3b8"></span>Frost</button>
+          </div>
+        </div>
+        <div class="customize-row">
+          <label class="customize-inline-label" for="accent-picker">
+            <input type="color" id="accent-picker" value="#ff4d5f" aria-label="Custom accent color">
+            Accent
+          </label>
+          <button type="button" class="action-btn" id="accent-reset">Reset</button>
+          <label class="customize-inline-label">
+            <input type="checkbox" id="glow-toggle" role="switch" aria-checked="true" checked>
+            Glow
+          </label>
+          <label class="customize-inline-label">
+            <input type="checkbox" id="density-toggle" role="switch" aria-checked="false">
+            Compact
+          </label>
+          <label class="customize-inline-label">
+            <input type="checkbox" id="sidebar-toggle" role="switch" aria-checked="false">
+            Sidebar
+          </label>
+          <label class="customize-inline-label">
+            <input type="checkbox" id="bookmarks-bar-toggle" role="switch" aria-checked="false">
+            Bookmarks bar
+          </label>
+          <label class="customize-inline-label">
+            <input type="checkbox" id="sounds-toggle" role="switch" aria-checked="false">
+            Sounds
+          </label>
+        </div>
+      </section>
+    </div>
+
+    <div class="customize-pane" data-customize-pane="shield" hidden>
+      <section class="customize-section" aria-label="RAM Saver">
+        <div class="customize-section-top">
+          <h3>RAM Saver</h3>
+          <p class="perf-summary" id="perf-summary">1 loaded &#183; 0 sleeping &#183; 1 total</p>
+          <p class="customize-hint">Suspended tabs use 0% CPU and resume instantly without reloading. Pinned &amp; audio tabs stay awake.</p>
+        </div>
+        <div class="customize-row">
+          <label class="customize-inline-label" for="sleep-select">Auto-sleep</label>
+          <select id="sleep-select" aria-label="Auto-sleep inactive tabs">
+            <option value="0">Off</option>
+            <option value="300">5 min</option>
+            <option value="900" selected>15 min</option>
+            <option value="1800">30 min</option>
+          </select>
+          <button type="button" class="action-btn action-btn-accent" id="sleep-now" disabled>Sleep inactive tabs</button>
+        </div>
+      </section>
+      <section class="customize-section" aria-label="Pulse Shield">
+        <div class="customize-section-top">
+          <h3>Pulse Shield (adblock-rust &#183; uBlock lists)</h3>
+          <p class="customize-hint" id="shield-summary">Shield: Active &#183; 0 blocked</p>
+          <label class="customize-inline-label">
+            <input type="checkbox" id="shield-toggle" role="switch" aria-checked="true" checked>
+            Enable network &amp; cosmetic blocking
+          </label>
+        </div>
+        <div class="customize-row">
+          <button type="button" class="action-btn" id="shield-update">Update uBlock lists</button>
+          <span class="customize-hint">Official uBlock Origin + EasyList + Overlays cached locally</span>
+        </div>
+      </section>
+    </div>
+
+    <div class="customize-pane" data-customize-pane="privacy" hidden>
+      <section class="customize-section" aria-label="Site permissions">
+        <div class="customize-section-top">
+          <h3>Active Site Permissions</h3>
+          <p class="customize-hint" id="site-perms-origin">Site permissions: local page</p>
+          <div class="perm-grid">
+            <label class="customize-inline-label"><input type="checkbox" id="perm-microphone" role="switch" aria-checked="false" disabled>Microphone</label>
+            <label class="customize-inline-label"><input type="checkbox" id="perm-camera" role="switch" aria-checked="false" disabled>Camera</label>
+            <label class="customize-inline-label"><input type="checkbox" id="perm-geolocation" role="switch" aria-checked="false" disabled>Location</label>
+            <label class="customize-inline-label"><input type="checkbox" id="perm-notifications" role="switch" aria-checked="false" disabled>Notifications</label>
+          </div>
+        </div>
+        <p class="customize-hint">Default policy is DENY. Reload page after changing a permission.</p>
+      </section>
+      <section class="customize-section" aria-label="Browser guards">
+        <div class="customize-section-top">
+          <h3>Cookies, Privacy &amp; Guards</h3>
+          <div class="customize-row">
+            <label class="customize-inline-label" for="tracking-select">Tracking prevention</label>
+            <select id="tracking-select" aria-label="Tracking prevention level">
+              <option value="none">Off</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="strict">Strict</option>
+            </select>
+          </div>
+          <div class="perm-grid">
+            <label class="customize-inline-label">
+              <input type="checkbox" id="https-first-toggle" role="switch" aria-checked="true" checked>
+              HTTPS-First
+            </label>
+            <label class="customize-inline-label">
+              <input type="checkbox" id="clear-exit-toggle" role="switch" aria-checked="false">
+              Clear cookies on exit
+            </label>
+            <label class="customize-inline-label">
+              <input type="checkbox" id="new-tab-links-toggle" role="switch" aria-checked="false">
+              New-tab links
+            </label>
+            <label class="customize-inline-label">
+              <input type="checkbox" id="downloads-toggle" role="switch" aria-checked="false">
+              Allow downloads
+            </label>
+          </div>
+        </div>
+        <div class="customize-row">
+          <button type="button" class="action-btn" id="clear-site-data">Clear cookies &amp; site data</button>
+          <button type="button" class="action-btn" id="open-private">Private Tab</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="customize-pane" data-customize-pane="tools" hidden>
+      <section class="customize-section" aria-label="Search engine">
+        <div class="customize-section-top">
+          <h3>Default Search Engine</h3>
+          <div class="customize-row">
+            <label class="customize-inline-label" for="search-engine-select">Provider</label>
+            <select id="search-engine-select" aria-label="Default search engine">
+              <option value="duckduckgo" selected>DuckDuckGo</option>
+              <option value="google">Google</option>
+              <option value="brave">Brave</option>
+              <option value="startpage">Startpage</option>
+            </select>
+          </div>
+        </div>
+        <div class="customize-row">
+          <button type="button" class="action-btn" id="open-downloads">Open Downloads (Ctrl+J)</button>
+        </div>
+      </section>
+      <section class="customize-section" aria-label="Import bookmarks">
+        <div class="customize-section-top">
+          <h3>Import Bookmarks</h3>
+          <p class="customize-hint">Imports validated bookmarks only. Cookies and passwords are never read.</p>
+        </div>
+        <div class="customize-row" id="importer-row" aria-label="Import bookmarks"></div>
+      </section>
+    </div>
+  </nav>
+  <nav class="panel" id="command-panel" aria-label="Command palette" hidden>
+    <div class="panel-header">
+      <input id="command-input" type="text" aria-label="Filter tabs, bookmarks, and commands" placeholder="Jump to tab, bookmark, theme, or type URL..." autocomplete="off" spellcheck="false">
+      <span>
+        <button type="button" id="command-close" aria-label="Close command palette" title="Close command palette">&#10005;</button>
+      </span>
+    </div>
+    <ul id="command-list" role="listbox" aria-label="Command results"></ul>
+    <p class="empty" id="command-empty" hidden>No matching commands</p>
+  </nav>
+  <nav class="panel" id="find-panel" aria-label="Find in page" hidden>
+    <div class="panel-header">
+      <input id="find-input" type="text" aria-label="Find in page" placeholder="Find text in current page..." autocomplete="off" spellcheck="false">
+      <span id="find-counts" aria-live="polite">0 / 0</span>
+      <span class="find-shortcuts" aria-hidden="true"><kbd>Enter</kbd> / <kbd>Shift+Enter</kbd> / <kbd>Esc</kbd></span>
+      <span>
+        <button type="button" id="find-prev" aria-label="Previous match" title="Previous match (Shift+Enter)">&#8593;</button>
+        <button type="button" id="find-next" aria-label="Next match" title="Next match (Enter)">&#8595;</button>
+        <button type="button" id="find-close" aria-label="Close find bar" title="Close find bar (Esc)">&#10005;</button>
+      </span>
+    </div>
+  </nav>
+  <nav class="panel" id="downloads-panel" aria-label="Downloads" hidden>
+    <div class="panel-header">
+      <h2>Downloads</h2>
+      <span>
+        <button type="button" class="header-action" id="downloads-clear" aria-label="Clear finished downloads" title="Clear finished downloads">Clear</button>
+        <button type="button" id="downloads-close" aria-label="Close downloads" title="Close downloads">&#10005;</button>
+      </span>
+    </div>
+    <ul id="downloads-list" aria-label="Session downloads"></ul>
+    <p class="empty" id="downloads-empty">No downloads in this session</p>
+  </nav>
+  <script>
+    (() => {
+      'use strict';
+
+      const tabItems = document.getElementById('tab-items');
+      const newTab = document.getElementById('new-tab');
+      const form = document.getElementById('address-form');
+      const address = document.getElementById('address');
+      const status = document.getElementById('status');
+      const bookmarksButton = document.getElementById('bookmarks-button');
+      const bookmarksPanel = document.getElementById('bookmarks-panel');
+      const bookmarksClose = document.getElementById('bookmarks-close');
+      const bookmarkAdd = document.getElementById('bookmark-add');
+      const bookmarkRemove = document.getElementById('bookmark-remove');
+      const bookmarksList = document.getElementById('bookmarks-list');
+      const bookmarksEmpty = document.getElementById('bookmarks-empty');
+      const bookmarksError = document.getElementById('bookmarks-error');
+      const historyButton = document.getElementById('history-button');
+      const historyPanel = document.getElementById('history-panel');
+      const historyClose = document.getElementById('history-close');
+      const historyClear = document.getElementById('history-clear');
+      const historyToggle = document.getElementById('history-toggle');
+      const historyList = document.getElementById('history-list');
+      const historyEmpty = document.getElementById('history-empty');
+      const historyError = document.getElementById('history-error');
+      const historySafety = document.getElementById('history-safety');
+      const historySafetyPanel = document.getElementById('history-safety-panel');
+      const customizeButton = document.getElementById('customize-button');
+      const customizePanel = document.getElementById('customize-panel');
+      const customizeClose = document.getElementById('customize-close');
+      const prefsError = document.getElementById('prefs-error');
+      const presetGrid = document.getElementById('preset-grid');
+      const accentPicker = document.getElementById('accent-picker');
+      const accentReset = document.getElementById('accent-reset');
+      const glowToggle = document.getElementById('glow-toggle');
+      const densityToggle = document.getElementById('density-toggle');
+      const sidebarToggle = document.getElementById('sidebar-toggle');
+      const bookmarksBarToggle = document.getElementById('bookmarks-bar-toggle');
+      const omniboxPanel = document.getElementById('omnibox-panel');
+      const omniboxList = document.getElementById('omnibox-list');
+      const perfSummary = document.getElementById('perf-summary');
+      const sleepSelect = document.getElementById('sleep-select');
+      const sleepNow = document.getElementById('sleep-now');
+      const searchEngineSelect = document.getElementById('search-engine-select');
+      const loadBar = document.getElementById('load-bar');
+      const zoomBadge = document.getElementById('zoom-badge');
+      const shieldBadge = document.getElementById('shield-badge');
+      const shieldToggle = document.getElementById('shield-toggle');
+      const shieldSummary = document.getElementById('shield-summary');
+      const soundsToggle = document.getElementById('sounds-toggle');
+      const newTabLinksToggle = document.getElementById('new-tab-links-toggle');
+      const downloadsToggle = document.getElementById('downloads-toggle');
+      const trackingSelect = document.getElementById('tracking-select');
+      const httpsFirstToggle = document.getElementById('https-first-toggle');
+      const clearExitToggle = document.getElementById('clear-exit-toggle');
+      const clearSiteData = document.getElementById('clear-site-data');
+      const importerRow = document.getElementById('importer-row');
+      const addressBookmark = document.getElementById('address-bookmark');
+      const addressBadge = document.getElementById('address-badge');
+      const commandTrigger = document.getElementById('command-trigger');
+      const commandPanel = document.getElementById('command-panel');
+      const commandInput = document.getElementById('command-input');
+      const commandClose = document.getElementById('command-close');
+      const commandList = document.getElementById('command-list');
+      const commandEmpty = document.getElementById('command-empty');
+      const findPanel = document.getElementById('find-panel');
+      const findInput = document.getElementById('find-input');
+      const findCounts = document.getElementById('find-counts');
+      const findPrev = document.getElementById('find-prev');
+      const findNext = document.getElementById('find-next');
+      const findClose = document.getElementById('find-close');
+      const downloadsButton = document.getElementById('downloads-button');
+      const downloadsPanel = document.getElementById('downloads-panel');
+      const downloadsList = document.getElementById('downloads-list');
+      const downloadsEmpty = document.getElementById('downloads-empty');
+      const downloadsClear = document.getElementById('downloads-clear');
+      const downloadsClose = document.getElementById('downloads-close');
+      const shieldUpdate = document.getElementById('shield-update');
+      const openDownloads = document.getElementById('open-downloads');
+      const openPrivate = document.getElementById('open-private');
+      const sitePermsOrigin = document.getElementById('site-perms-origin');
+      const permMic = document.getElementById('perm-microphone');
+      const permCam = document.getElementById('perm-camera');
+      const permGeo = document.getElementById('perm-geolocation');
+      const permNotif = document.getElementById('perm-notifications');
+      let draggedTabId = null;
+
+      let tabs = [];
+      let savedBookmarks = [];
+      let savedHistory = [];
+      let activeBookmarkFolder = '';
+      let editingBookmarkUrl = '';
+      let omniboxResults = [];
+      let omniboxIndex = 0;
+      let currentPrefs = {
+        glow: true,
+        density: 'comfortable',
+        layout: 'top',
+        show_bookmarks_bar: false,
+        shield_enabled: true,
+        sounds: false,
+        allow_new_tab_links: false,
+        allow_downloads: false,
+        importers: []
+      };
+      let currentBookmarked = false;
+      let contextTabId = null;
+      let audioCtx = null;
+      let commandResults = [];
+      let commandIndex = 0;
+
+      // Zero-CPU optional GX-style Web Audio micro-sounds (created lazily only when enabled).
+      const playUiSound = kind => {
+        if (!currentPrefs.sounds) return;
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (typeof AudioCtor !== 'function') return;
+        try {
+          if (!audioCtx) audioCtx = new AudioCtor();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          const now = audioCtx.currentTime;
+          const map = { tab: [520, 0.035], close: [260, 0.04], bookmark: [660, 0.05], panel: [400, 0.03] };
+          const [freq, dur] = map[kind] || [440, 0.03];
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.03, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + dur);
+        } catch {
+          // Ignore audio restrictions silently.
+        }
+      };
+      let addressWasFocused = false;
+      let lastAddress = '';
+      let dirty = false;
+      let statusTimer = 0;
+
+      const send = (action, value = '') => {
+        window.ipc.postMessage(JSON.stringify({ action, value: String(value) }));
+      };
+
+      const isStartUrl = url => url === 'https://pulse-home.localhost/';
+
+      const tabLabel = url => {
+        if (isStartUrl(url)) return 'New Tab';
+        try {
+          const parsed = new URL(url);
+          const host = (parsed.hostname || '').replace(/^www\./i, '');
+          return host || url || 'New Tab';
+        } catch {
+          return url || 'New Tab';
+        }
+      };
+
+      const tabMonogram = url => {
+        if (isStartUrl(url)) return '\u25c6';
+        const label = tabLabel(url);
+        const match = label.match(/[a-z0-9]/i);
+        return match ? match[0].toUpperCase() : '\u2022';
+      };
+
+      const updateAddressBadge = url => {
+        if (!addressBadge) return;
+        const active = activeTab();
+        if (active && active.private) {
+          addressBadge.hidden = false;
+          addressBadge.textContent = 'PRIVATE';
+          addressBadge.className = 'address-badge is-private';
+          return;
+        }
+        if (isStartUrl(url)) {
+          addressBadge.hidden = false;
+          addressBadge.textContent = 'LOCAL';
+          addressBadge.className = 'address-badge is-local';
+        } else if (url.startsWith('https://')) {
+          addressBadge.hidden = false;
+          addressBadge.textContent = 'HTTPS';
+          addressBadge.className = 'address-badge is-https';
+        } else if (url.startsWith('http://')) {
+          addressBadge.hidden = false;
+          addressBadge.textContent = 'HTTP';
+          addressBadge.className = 'address-badge is-http';
+        } else {
+          addressBadge.hidden = true;
+          addressBadge.textContent = '';
+          addressBadge.className = 'address-badge';
+        }
+      };
+
+      const activeTab = () => tabs.find(tab => tab.active) || null;
+
+      const tabButtons = () => Array.from(tabItems.querySelectorAll('.tab-select'));
+
+      const focusActiveTab = () => {
+        const button = tabItems.querySelector('.tab.is-active .tab-select');
+        if (button) button.focus();
+      };
+
+      const closeActive = () => {
+        const tab = activeTab();
+        if (tab) send('close', String(tab.id));
+      };
+
+      const cycleTab = delta => {
+        if (tabs.length < 2) return;
+        const index = tabs.findIndex(tab => tab.active);
+        if (index === -1) return;
+        const next = tabs[(index + delta + tabs.length) % tabs.length];
+        send('select', String(next.id));
+      };
+
+      const tabDisplayTitle = tab => {
+        if (!tab || isStartUrl(tab.url)) return 'New Tab';
+        const pageTitle = typeof tab.title === 'string' ? tab.title.trim() : '';
+        return pageTitle || tabLabel(tab.url);
+      };
+
+      const renderTab = tab => {
+        const id = String(tab.id);
+        const name = tabDisplayTitle(tab);
+        const sleeping = !!tab.sleeping && !tab.active;
+        const loading = !!tab.loading && !sleeping;
+        const pinned = !!tab.pinned;
+        const isPrivate = !!tab.private;
+        const audible = !!tab.audible;
+        const muted = !!tab.muted;
+
+        const classes = ['tab'];
+        if (tab.active) classes.push('is-active');
+        if (sleeping) classes.push('is-sleeping');
+        if (loading) classes.push('is-loading');
+        if (pinned) classes.push('is-pinned');
+        if (isPrivate) classes.push('is-private');
+
+        const item = document.createElement('div');
+        item.className = classes.join(' ');
+        item.draggable = true;
+        // Presentation wrapper keeps the tablist's owned elements to the tabs
+        // themselves for assistive technology.
+        item.setAttribute('role', 'presentation');
+
+        const select = document.createElement('button');
+        select.type = 'button';
+        select.className = 'tab-select';
+        select.dataset.tabId = id;
+        select.setAttribute('role', 'tab');
+        select.setAttribute('aria-selected', tab.active ? 'true' : 'false');
+        if (tab.active) select.setAttribute('aria-current', 'page');
+        select.setAttribute('aria-keyshortcuts', 'Delete Control+W');
+        select.tabIndex = tab.active ? 0 : -1;
+        select.title = sleeping
+          ? `${name} — Sleeping (saves RAM)`
+          : (isPrivate ? `${name} (Private)\n${tab.url}` : `${name}\n${tab.url}`);
+        const icon = document.createElement('span');
+        icon.className = 'tab-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        if (typeof tab.favicon === 'string' && tab.favicon.startsWith('data:image/png;base64,')) {
+          const img = document.createElement('img');
+          img.className = 'favicon-img';
+          img.src = tab.favicon;
+          img.alt = '';
+          icon.append(img);
+        } else {
+          icon.textContent = isPrivate ? 'P' : tabMonogram(tab.url);
+        }
+        const label = document.createElement('span');
+        label.className = 'tab-label';
+        label.textContent = name;
+        select.append(icon, label);
+        select.addEventListener('click', () => {
+          if (!tab.active) {
+            playUiSound('tab');
+            send('select', id);
+          }
+        });
+        item.addEventListener('auxclick', event => {
+          if (event.button === 1 && !pinned) {
+            event.preventDefault();
+            playUiSound('close');
+            send('close', id);
+          }
+        });
+        item.addEventListener('contextmenu', event => {
+          event.preventDefault();
+          contextTabId = id;
+          setOpenPanel('command');
+        });
+        item.addEventListener('dragstart', event => {
+          draggedTabId = id;
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        });
+        item.addEventListener('dragover', event => {
+          if (draggedTabId && draggedTabId !== id) event.preventDefault();
+        });
+        item.addEventListener('drop', event => {
+          event.preventDefault();
+          if (draggedTabId && draggedTabId !== id) {
+            send('tab.move', `${draggedTabId}:${id}`);
+          }
+          draggedTabId = null;
+        });
+
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'tab-close';
+        close.dataset.tabId = id;
+        close.dataset.close = 'true';
+        close.tabIndex = -1;
+        close.title = 'Close tab';
+        close.setAttribute('aria-label', `Close ${name}`);
+        close.textContent = '\u00d7';
+        close.addEventListener('click', event => {
+          event.stopPropagation();
+          playUiSound('close');
+          send('close', id);
+        });
+
+        item.append(select);
+        if (audible || muted) {
+          const audioBtn = document.createElement('button');
+          audioBtn.type = 'button';
+          audioBtn.className = 'tab-audio';
+          audioBtn.dataset.tabId = id;
+          audioBtn.dataset.mute = 'true';
+          audioBtn.setAttribute('aria-label', muted ? `Unmute ${name}` : `Mute ${name}`);
+          audioBtn.title = muted ? 'Unmute tab' : 'Mute tab';
+          audioBtn.textContent = muted ? '\ud83d\udd07\ufe0e' : '\ud83d\udd0a\ufe0e';
+          audioBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            send('tab.toggle_mute', id);
+          });
+          item.append(audioBtn);
+        }
+        if (sleeping) {
+          const badge = document.createElement('span');
+          badge.className = 'tab-sleep-dot';
+          badge.setAttribute('aria-hidden', 'true');
+          badge.textContent = 'z';
+          item.append(badge);
+        }
+        item.append(close);
+        return item;
+      };
+
+      const restoreFocus = snapshot => {
+        if (!snapshot) return;
+        const target = Array.from(tabItems.querySelectorAll('[data-tab-id]')).find(
+          element =>
+            element.dataset.tabId === snapshot.id &&
+            (element.dataset.close === 'true') === snapshot.close
+        );
+        if (target) target.focus();
+        else focusActiveTab();
+      };
+
+      window.setTabs = next => {
+        const focused = document.activeElement;
+        const snapshot =
+          focused && tabItems.contains(focused) && focused.dataset.tabId
+            ? { id: focused.dataset.tabId, close: focused.dataset.close === 'true' }
+            : null;
+
+        tabs = Array.isArray(next) ? next : [];
+        tabItems.replaceChildren(...tabs.map(renderTab));
+        const activeEl = tabItems.querySelector?.('.tab.is-active');
+        activeEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        restoreFocus(snapshot);
+      };
+
+      window.setAddress = (value, force) => {
+        const next = typeof value === 'string' ? value : '';
+        lastAddress = next;
+        updateAddressBadge(next);
+        if (force) dirty = false;
+        // A focused but untouched field must still follow navigation, otherwise
+        // it would keep showing the previous origin. Only real edits win.
+        if (!dirty) address.value = next;
+      };
+
+      window.setLoading = value => {
+        if (!loadBar) return;
+        loadBar.dataset.loading = value ? 'true' : 'false';
+      };
+
+      window.setZoom = percent => {
+        if (!zoomBadge) return;
+        const value = Number(percent) || 100;
+        if (value === 100) {
+          zoomBadge.hidden = true;
+          zoomBadge.textContent = '100%';
+        } else {
+          zoomBadge.hidden = false;
+          zoomBadge.textContent = `${value}%`;
+        }
+      };
+
+      window.setNavState = state => {
+        const canBack = !!(state && state.can_back);
+        const canForward = !!(state && state.can_forward);
+        document.querySelectorAll('[data-action="back"]').forEach(btn => {
+          btn.disabled = !canBack;
+          btn.setAttribute('aria-disabled', String(!canBack));
+        });
+        document.querySelectorAll('[data-action="forward"]').forEach(btn => {
+          btn.disabled = !canForward;
+          btn.setAttribute('aria-disabled', String(!canForward));
+        });
+      };
+
+      window.setStatus = message => {
+        status.textContent = typeof message === 'string' ? message : '';
+        clearTimeout(statusTimer);
+        if (status.textContent) {
+          statusTimer = setTimeout(() => { status.textContent = ''; }, 2500);
+        }
+      };
+
+      window.focusAddress = () => {
+        address.focus();
+        address.select();
+      };
+
+      // Bookmarks, history, customize, command palette, find, downloads, and omnibox share
+      // one native panel slot. Bookmarks bar & find use compact 52px height in top mode.
+      let openPanel = '';
+      const panelOpen = () => openPanel !== '';
+      const panelModeFor = which => {
+        if (!which) return 'closed';
+        if (which === 'bookmarks') {
+          const pinnedBar = document.body && document.body.dataset && document.body.dataset.layout === 'top' && document.body.dataset.bookmarksBar === 'on';
+          return pinnedBar ? 'closed' : 'compact';
+        }
+        return which === 'find' ? 'compact' : 'open';
+      };
+      const panelElements = which => {
+        if (which === 'history') return { panel: historyPanel, button: historyButton };
+        if (which === 'customize') return { panel: customizePanel, button: customizeButton };
+        if (which === 'command') return { panel: commandPanel, button: commandTrigger };
+        if (which === 'find') return { panel: findPanel, button: address };
+        if (which === 'omnibox') return { panel: omniboxPanel, button: address };
+        if (which === 'downloads') return { panel: downloadsPanel, button: downloadsButton || customizeButton };
+        return { panel: bookmarksPanel, button: bookmarksButton };
+      };
+
+      const renderCommandPalette = () => {};
+      let commandRenderer = renderCommandPalette;
+
+      const setOpenPanel = which => {
+        const next =
+          (which === 'bookmarks' || which === 'history' || which === 'customize' ||
+           which === 'command' || which === 'find' || which === 'downloads' || which === 'omnibox')
+            ? which
+            : '';
+        if (openPanel === next) return;
+        const prevMode = panelModeFor(openPanel);
+
+        if (openPanel === 'find' && next !== 'find') {
+          send('find.stop', '');
+        }
+        if (openPanel) {
+          const leaving = panelElements(openPanel);
+          if (leaving.panel && leaving.panel.contains(document.activeElement)) {
+            if (openPanel === 'command' || openPanel === 'find' || openPanel === 'omnibox') address.focus();
+            else leaving.button.focus();
+          }
+        }
+        if (next !== 'command') {
+          contextTabId = null;
+        }
+        openPanel = next;
+
+        bookmarksPanel.hidden = next !== 'bookmarks';
+        bookmarksButton.setAttribute('aria-expanded', String(next === 'bookmarks'));
+        historyPanel.hidden = next !== 'history';
+        historyButton.setAttribute('aria-expanded', String(next === 'history'));
+        customizePanel.hidden = next !== 'customize';
+        customizeButton.setAttribute('aria-expanded', String(next === 'customize'));
+        commandPanel.hidden = next !== 'command';
+        commandTrigger.setAttribute('aria-expanded', String(next === 'command'));
+        findPanel.hidden = next !== 'find';
+        downloadsPanel.hidden = next !== 'downloads';
+        if (omniboxPanel) omniboxPanel.hidden = next !== 'omnibox';
+        if (downloadsButton) downloadsButton.setAttribute('aria-expanded', String(next === 'downloads'));
+
+        if (next === 'command') {
+          commandInput.value = '';
+          commandIndex = 0;
+          commandRenderer();
+          commandInput.focus();
+        } else if (next === 'find') {
+          findInput.focus();
+          findInput.select();
+        }
+
+        // Closed action values only; native clamps layout, no sizes.
+        const nextMode = panelModeFor(next);
+        if (prevMode !== nextMode) {
+          playUiSound('panel');
+          send('panel.set', nextMode);
+        }
+      };
+
+      const togglePanel = which => setOpenPanel(openPanel === which ? '' : which);
+      window.togglePanelFromNative = which => togglePanel(which);
+
+      // Native emits `window.setBookmarks(array)`. Safe DOM only: no innerHTML.
+      let bookmarksWritable = true;
+      const restoreBookmarkFocus = snapshot => {
+        if (!snapshot) return;
+        const target = Array.from(bookmarksList.querySelectorAll('[data-bookmark-url]')).find(
+          element =>
+            element.dataset.bookmarkUrl === snapshot.url &&
+            element.dataset.bookmarkAction === snapshot.action
+        );
+        if (target && !target.disabled) { target.focus(); return; }
+        const fallback = [bookmarkAdd, bookmarksClose, bookmarksButton].find(
+          element => element && !element.hidden && !element.disabled
+        );
+        if (fallback) fallback.focus();
+      };
+      const renderBookmarks = value => {
+        const items = Array.isArray(value) ? value : [];
+        savedBookmarks = items;
+        // Snapshot focus before `replaceChildren` so rerender doesn't drop it.
+        const focused = document.activeElement;
+        const snapshot =
+          focused && bookmarksList.contains(focused) && focused.dataset.bookmarkUrl
+            ? { url: focused.dataset.bookmarkUrl, action: focused.dataset.bookmarkAction }
+            : null;
+
+        const folderNames = Array.from(new Set(
+          items
+            .map(item => (item && typeof item.folder === 'string' ? item.folder.trim() : ''))
+            .filter(Boolean)
+        ));
+        if (activeBookmarkFolder && !folderNames.includes(activeBookmarkFolder)) {
+          activeBookmarkFolder = '';
+        }
+
+        const nodes = [];
+        if (activeBookmarkFolder) {
+          const back = document.createElement('button');
+          back.type = 'button';
+          back.className = 'bookmark-folder-chip';
+          back.textContent = `\u2190 ${activeBookmarkFolder}`;
+          back.addEventListener('click', () => {
+            activeBookmarkFolder = '';
+            renderBookmarks(savedBookmarks);
+          });
+          nodes.push(back);
+        } else {
+          for (const fname of folderNames) {
+            const fbtn = document.createElement('button');
+            fbtn.type = 'button';
+            fbtn.className = 'bookmark-folder-chip';
+            fbtn.textContent = `\ud83d\udcc1 ${fname}`;
+            fbtn.addEventListener('click', () => {
+              activeBookmarkFolder = fname;
+              renderBookmarks(savedBookmarks);
+            });
+            nodes.push(fbtn);
+          }
+        }
+
+        const visibleItems = activeBookmarkFolder
+          ? items.filter(item => (item && typeof item.folder === 'string' ? item.folder.trim() : '') === activeBookmarkFolder)
+          : items.filter(item => !(item && typeof item.folder === 'string' && item.folder.trim()));
+
+        for (const item of visibleItems) {
+          const itemUrl = String((item && item.url) || '').trim();
+          const itemTitle = String((item && (item.title || item.url)) || '').trim();
+          const itemFolder = item && typeof item.folder === 'string' ? item.folder.trim() : '';
+          const li = document.createElement('li');
+          li.className = 'bookmark';
+
+          if (editingBookmarkUrl === itemUrl) {
+            const formWrap = document.createElement('div');
+            formWrap.className = 'bookmark-inline-edit';
+            const titleIn = document.createElement('input');
+            titleIn.type = 'text';
+            titleIn.value = itemTitle;
+            titleIn.placeholder = 'Title';
+            titleIn.setAttribute('aria-label', 'Bookmark title');
+            const folderIn = document.createElement('input');
+            folderIn.type = 'text';
+            folderIn.value = itemFolder;
+            folderIn.placeholder = 'Folder (optional)';
+            folderIn.setAttribute('aria-label', 'Bookmark folder');
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'action-btn action-btn-accent';
+            saveBtn.textContent = 'Save';
+            saveBtn.addEventListener('click', () => {
+              editingBookmarkUrl = '';
+              send('bookmark.edit', JSON.stringify({
+                url: itemUrl,
+                title: titleIn.value,
+                folder: folderIn.value.trim() || null
+              }));
+            });
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'action-btn';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', () => {
+              editingBookmarkUrl = '';
+              renderBookmarks(savedBookmarks);
+            });
+            formWrap.append(titleIn, folderIn, saveBtn, cancelBtn);
+            li.append(formWrap);
+            nodes.push(li);
+            continue;
+          }
+
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'bookmark-open';
+          open.setAttribute('aria-label', `Open bookmark ${itemTitle || itemUrl}`);
+          open.title = itemTitle && itemTitle !== itemUrl ? `${itemTitle}\n${itemUrl}` : itemUrl;
+          open.dataset.bookmarkUrl = itemUrl;
+          open.dataset.bookmarkAction = 'open';
+          open.addEventListener('click', () => send('bookmark.open', JSON.stringify({ url: itemUrl })));
+
+          const mono = document.createElement('span');
+          mono.className = 'bookmark-monogram';
+          mono.setAttribute('aria-hidden', 'true');
+          if (item && typeof item.favicon === 'string' && item.favicon.startsWith('data:image/png;base64,')) {
+            const img = document.createElement('img');
+            img.className = 'favicon-img';
+            img.src = item.favicon;
+            img.alt = '';
+            mono.append(img);
+          } else {
+            mono.textContent = tabMonogram(itemUrl);
+          }
+          const textWrap = document.createElement('span');
+          textWrap.className = 'bookmark-text';
+          const title = document.createElement('span');
+          title.className = 'bookmark-title';
+          title.textContent = itemTitle;
+          const url = document.createElement('span');
+          url.className = 'bookmark-url';
+          url.textContent = itemUrl;
+          textWrap.append(title, url);
+          open.append(mono, textWrap);
+
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'bookmark-edit-btn';
+          edit.setAttribute('aria-label', `Edit bookmark ${itemTitle || itemUrl}`);
+          edit.title = 'Edit title / folder';
+          edit.textContent = '\u270e';
+          edit.disabled = !bookmarksWritable;
+          edit.addEventListener('click', event => {
+            event.stopPropagation();
+            editingBookmarkUrl = itemUrl;
+            renderBookmarks(savedBookmarks);
+          });
+
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'bookmark-remove-item';
+          remove.setAttribute('aria-label', `Remove bookmark ${itemTitle || itemUrl}`);
+          remove.dataset.bookmarkUrl = itemUrl;
+          remove.dataset.bookmarkAction = 'remove';
+          remove.textContent = '\u00d7';
+          remove.disabled = !bookmarksWritable;
+          remove.setAttribute('aria-disabled', String(!bookmarksWritable));
+          remove.addEventListener('click', () => send('bookmark.remove', JSON.stringify({ url: itemUrl })));
+
+          li.append(open, edit, remove);
+          nodes.push(li);
+        }
+        bookmarksList.replaceChildren(...nodes);
+        bookmarksEmpty.hidden = items.length !== 0;
+        restoreBookmarkFocus(snapshot);
+      };
+      window.setBookmarks = value => { renderBookmarks(value); };
+      window.setBookmarked = value => {
+        const on = !!value;
+        currentBookmarked = on;
+        bookmarkAdd.hidden = on;
+        bookmarkRemove.hidden = !on;
+        bookmarkAdd.setAttribute('aria-pressed', String(on));
+        if (addressBookmark) {
+          addressBookmark.textContent = on ? '\u2605' : '\u2606';
+          addressBookmark.setAttribute('aria-pressed', String(on));
+          addressBookmark.setAttribute('aria-label', on ? 'Remove bookmark for current page' : 'Bookmark current page');
+          addressBookmark.title = on ? 'Remove bookmark' : 'Bookmark current page';
+        }
+      };
+      window.setBookmarksWritable = value => {
+        bookmarksWritable = !!value;
+        bookmarkAdd.disabled = !bookmarksWritable;
+        bookmarkAdd.setAttribute('aria-disabled', String(!bookmarksWritable));
+        bookmarkRemove.disabled = !bookmarksWritable;
+        bookmarkRemove.setAttribute('aria-disabled', String(!bookmarksWritable));
+        if (addressBookmark) {
+          addressBookmark.disabled = !bookmarksWritable;
+          addressBookmark.setAttribute('aria-disabled', String(!bookmarksWritable));
+        }
+        bookmarksList.querySelectorAll('.bookmark-remove-item').forEach(remove => {
+          remove.disabled = !bookmarksWritable;
+          remove.setAttribute('aria-disabled', String(!bookmarksWritable));
+        });
+      };
+      window.setBookmarksError = message => {
+        const text = typeof message === 'string' ? message : '';
+        // `textContent` only; never `innerHTML`. Standing readable error.
+        bookmarksError.textContent = text;
+        bookmarksError.hidden = text.length === 0;
+      };
+      renderBookmarks([]);
+      window.setBookmarked(false);
+      window.setBookmarksWritable(true);
+      window.setBookmarksError('');
+
+      // Opt-in history. trusted chrome only. safe `textContent`, no innerHTML.
+      // Opaque numeric id validated native; no raw URL payload. default OFF.
+      let historyWritable = true;
+      let historyEnabled = false;
+      const renderHistory = value => {
+        const items = Array.isArray(value) ? value : [];
+        savedHistory = items;
+        const nodes = items.map(item => {
+          const id = String((item && typeof item.id === 'number') ? item.id : '').trim();
+          const url = String((item && item.url) || '').trim();
+          const visited = String((item && item.visited_at) || '').trim();
+          const li = document.createElement('li');
+          li.className = 'history-item';
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'bookmark-open';
+          open.setAttribute('aria-label', `Open history ${url}`);
+          open.dataset.historyId = id;
+          open.addEventListener('click', () => send('history.open', id));
+          const u = document.createElement('span'); u.className = 'bookmark-url'; u.textContent = url;
+          const t = document.createElement('span'); t.className = 'bookmark-title'; t.textContent = visited;
+          open.append(u, t);
+          const remove = document.createElement('button');
+          remove.type = 'button'; remove.className = 'bookmark-remove-item';
+          remove.setAttribute('aria-label', `Remove history ${url}`);
+          remove.textContent = '\u00d7'; remove.disabled = !historyWritable;
+          remove.addEventListener('click', () => send('history.remove', id));
+          li.append(open, remove); return li;
+        });
+        historyList.replaceChildren(...nodes);
+        historyEmpty.hidden = items.length !== 0;
+      };
+      window.setHistory = value => { renderHistory(value); };
+      window.setHistoryEnabled = value => {
+        historyEnabled = !!value;
+        historyToggle.checked = historyEnabled;
+        historyToggle.setAttribute('aria-checked', String(historyEnabled));
+      };
+      window.setHistoryWritable = value => {
+        historyWritable = !!value;
+        historyToggle.disabled = !historyWritable;
+        historyClear.disabled = !historyWritable;
+        historyList.querySelectorAll('.bookmark-remove-item').forEach(r => { r.disabled = !historyWritable; });
+      };
+      window.setHistoryError = message => {
+        const text = typeof message === 'string' ? message : '';
+        historyError.textContent = text; historyError.hidden = text.length === 0;
+      };
+      window.setHistorySafetyWarning = value => {
+        const on = !!value;
+        const text = on ? 'History recording paused for this tab. Open a new tab to resume recording.' : '';
+        historySafety.hidden = !on;
+        historySafety.textContent = on ? 'History paused' : '';
+        historySafety.setAttribute('aria-label', text);
+        historySafetyPanel.hidden = !on;
+        historySafetyPanel.textContent = text;
+      };
+      window.setHistorySafetyWarning(false);
+      historyButton.addEventListener('click', () => togglePanel('history'));
+      historyClose.addEventListener('click', () => { setOpenPanel(''); historyButton.focus(); });
+      historyToggle.addEventListener('change', () => send('history.set_enabled', historyToggle.checked ? 'true' : 'false'));
+      historyClear.addEventListener('click', () => send('history.clear', ''));
+      renderHistory([]); window.setHistoryEnabled(false); window.setHistoryWritable(true); window.setHistoryError('');
+
+      // Theme customization and background-tab RAM saver.
+      let prefsWritable = true;
+      const setCssVar = (name, value) => {
+        if (typeof value !== 'string' || !value) return;
+        const root = document.documentElement;
+        if (root && root.style && typeof root.style.setProperty === 'function') {
+          root.style.setProperty(name, value);
+        }
+      };
+      const applyPalette = palette => {
+        if (!palette || typeof palette !== 'object') return;
+        setCssVar('--pulse-bg', palette.bg);
+        setCssVar('--pulse-steel-1', palette.steel_1);
+        setCssVar('--pulse-steel-2', palette.steel_2);
+        setCssVar('--pulse-steel-3', palette.steel_3);
+        setCssVar('--pulse-steel-4', palette.steel_4);
+        setCssVar('--pulse-steel-5', palette.steel_5);
+        setCssVar('--pulse-steel-edge', palette.steel_edge);
+        setCssVar('--pulse-text', palette.text);
+        setCssVar('--pulse-text-muted', palette.text_muted);
+        setCssVar('--pulse-text-subtle', palette.text_subtle);
+        setCssVar('--pulse-red', palette.accent);
+        setCssVar('--pulse-red-hot', palette.accent_hot);
+        setCssVar('--pulse-red-ink', palette.accent_ink);
+        setCssVar('--pulse-focus', palette.focus);
+      };
+      window.setPreferences = prefs => {
+        if (!prefs || typeof prefs !== 'object') return;
+        prefsWritable = prefs.writable !== false;
+        applyPalette(prefs.palette);
+        const density = prefs.density === 'compact' ? 'compact' : 'comfortable';
+        const layout = prefs.layout === 'sidebar' ? 'sidebar' : 'top';
+        const showBookmarksBar = !!prefs.show_bookmarks_bar;
+        const glow = prefs.glow !== false;
+        const shieldEnabled = prefs.shield_enabled !== false;
+        const sounds = !!prefs.sounds;
+        const allowNewTabLinks = !!prefs.allow_new_tab_links;
+        const allowDownloads = !!prefs.allow_downloads;
+        const importers = Array.isArray(prefs.importers) ? prefs.importers : [];
+        currentPrefs = {
+          glow,
+          density,
+          layout,
+          show_bookmarks_bar: showBookmarksBar,
+          shield_enabled: shieldEnabled,
+          sounds,
+          allow_new_tab_links: allowNewTabLinks,
+          allow_downloads: allowDownloads,
+          importers
+        };
+        if (document.body && document.body.dataset) {
+          document.body.dataset.density = density;
+          document.body.dataset.layout = layout;
+          document.body.dataset.bookmarksBar = showBookmarksBar ? 'on' : 'off';
+          document.body.dataset.glow = glow ? 'on' : 'off';
+        }
+        const activePreset = typeof prefs.preset === 'string' ? prefs.preset : 'pulse-crimson';
+        presetGrid.querySelectorAll('.preset-btn').forEach(btn => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.preset === activePreset));
+          btn.disabled = !prefsWritable;
+        });
+        const accentValue =
+          (typeof prefs.accent_override === 'string' && prefs.accent_override) ||
+          (prefs.palette && typeof prefs.palette.accent === 'string' && prefs.palette.accent) ||
+          '#ff4d5f';
+        accentPicker.value = accentValue;
+        accentPicker.disabled = !prefsWritable;
+        accentReset.disabled = !prefsWritable || !prefs.accent_override;
+        glowToggle.checked = glow;
+        glowToggle.setAttribute('aria-checked', String(glow));
+        glowToggle.disabled = !prefsWritable;
+        densityToggle.checked = density === 'compact';
+        densityToggle.setAttribute('aria-checked', String(density === 'compact'));
+        densityToggle.disabled = !prefsWritable;
+        if (sidebarToggle) {
+          sidebarToggle.checked = layout === 'sidebar';
+          sidebarToggle.setAttribute('aria-checked', String(layout === 'sidebar'));
+          sidebarToggle.disabled = !prefsWritable;
+        }
+        if (bookmarksBarToggle) {
+          bookmarksBarToggle.checked = showBookmarksBar;
+          bookmarksBarToggle.setAttribute('aria-checked', String(showBookmarksBar));
+          bookmarksBarToggle.disabled = !prefsWritable;
+        }
+        sleepSelect.value = String(typeof prefs.sleep_after_secs === 'number' ? prefs.sleep_after_secs : 900);
+        sleepSelect.disabled = !prefsWritable;
+        if (searchEngineSelect) {
+          searchEngineSelect.value = typeof prefs.search_engine === 'string' ? prefs.search_engine : 'duckduckgo';
+          searchEngineSelect.disabled = !prefsWritable;
+        }
+        if (soundsToggle) {
+          soundsToggle.checked = sounds;
+          soundsToggle.setAttribute('aria-checked', String(sounds));
+          soundsToggle.disabled = !prefsWritable;
+        }
+        if (shieldToggle) {
+          shieldToggle.checked = shieldEnabled;
+          shieldToggle.setAttribute('aria-checked', String(shieldEnabled));
+          shieldToggle.disabled = !prefsWritable;
+        }
+        if (newTabLinksToggle) {
+          newTabLinksToggle.checked = allowNewTabLinks;
+          newTabLinksToggle.setAttribute('aria-checked', String(allowNewTabLinks));
+          newTabLinksToggle.disabled = !prefsWritable;
+        }
+        if (downloadsToggle) {
+          downloadsToggle.checked = allowDownloads;
+          downloadsToggle.setAttribute('aria-checked', String(allowDownloads));
+          downloadsToggle.disabled = !prefsWritable;
+        }
+        if (trackingSelect) {
+          trackingSelect.value = typeof prefs.tracking_prevention === 'string' ? prefs.tracking_prevention : 'balanced';
+          trackingSelect.disabled = !prefsWritable;
+        }
+        if (httpsFirstToggle) {
+          const on = prefs.https_first !== false;
+          httpsFirstToggle.checked = on;
+          httpsFirstToggle.setAttribute('aria-checked', String(on));
+          httpsFirstToggle.disabled = !prefsWritable;
+        }
+        if (clearExitToggle) {
+          const on = !!prefs.clear_cookies_on_exit;
+          clearExitToggle.checked = on;
+          clearExitToggle.setAttribute('aria-checked', String(on));
+          clearExitToggle.disabled = !prefsWritable;
+        }
+        if (importerRow) {
+          if (importers.length === 0) {
+            const note = document.createElement('span');
+            note.className = 'customize-hint';
+            note.textContent = 'No Chromium bookmarks detected';
+            importerRow.replaceChildren(note);
+          } else {
+            const btns = importers.map(imp => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'action-btn';
+              b.dataset.importSource = String(imp.id || '');
+              b.textContent = `Import ${imp.label}`;
+              b.addEventListener('click', () => send('bookmarks.import', String(imp.id || '')));
+              return b;
+            });
+            importerRow.replaceChildren(...btns);
+          }
+        }
+        const errText = typeof prefs.error === 'string' ? prefs.error : '';
+        prefsError.textContent = errText;
+        prefsError.hidden = errText.length === 0;
+      };
+      window.setPerformance = perf => {
+        if (!perf || typeof perf !== 'object') return;
+        const total = Number(perf.total_tabs) || 0;
+        const loaded = Number(perf.loaded_tabs) || 0;
+        const sleeping = Number(perf.sleeping_tabs) || 0;
+        perfSummary.textContent = `${loaded} loaded \u00b7 ${sleeping} sleeping \u00b7 ${total} total`;
+        sleepNow.disabled = loaded <= 1;
+      };
+      customizeButton.addEventListener('click', () => togglePanel('customize'));
+      customizeClose.addEventListener('click', () => { setOpenPanel(''); customizeButton.focus(); });
+      presetGrid.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => send('prefs.set_preset', btn.dataset.preset));
+      });
+      accentPicker.addEventListener('input', () => send('prefs.set_accent', accentPicker.value));
+      accentReset.addEventListener('click', () => send('prefs.set_accent', ''));
+      glowToggle.addEventListener('change', () => send('prefs.set_glow', glowToggle.checked ? 'true' : 'false'));
+      densityToggle.addEventListener('change', () => send('prefs.set_density', densityToggle.checked ? 'compact' : 'comfortable'));
+      if (sidebarToggle) {
+        sidebarToggle.addEventListener('change', () => send('prefs.set_layout', sidebarToggle.checked ? 'sidebar' : 'top'));
+      }
+      if (bookmarksBarToggle) {
+        bookmarksBarToggle.addEventListener('change', () => send('prefs.set_bookmarks_bar', bookmarksBarToggle.checked ? 'true' : 'false'));
+      }
+      sleepSelect.addEventListener('change', () => send('prefs.set_sleep_after', sleepSelect.value));
+      sleepNow.addEventListener('click', () => send('tabs.sleep_inactive', ''));
+      if (searchEngineSelect) {
+        searchEngineSelect.addEventListener('change', () => send('prefs.set_search_engine', searchEngineSelect.value));
+      }
+      if (zoomBadge) {
+        zoomBadge.addEventListener('click', () => send('zoom.reset', ''));
+      }
+      window.setShield = state => {
+        if (!state || typeof state !== 'object') return;
+        const enabled = state.enabled !== false;
+        const tabBlocked = Number(state.tab_blocked) || 0;
+        const totalBlocked = Number(state.total_blocked) || 0;
+        const rules = Number(state.rules) || 0;
+        currentPrefs.shield_enabled = enabled;
+        if (shieldBadge) {
+          shieldBadge.setAttribute('aria-pressed', String(enabled));
+          shieldBadge.textContent = enabled ? `\ud83d\udee1\ufe0e ${tabBlocked}` : '\ud83d\udee1\ufe0e OFF';
+          shieldBadge.title = enabled
+            ? `Pulse Shield: Active (${tabBlocked} blocked here, ${totalBlocked} session, ${rules} rules)`
+            : 'Pulse Shield: Disabled (click to enable)';
+        }
+        if (shieldSummary) {
+          shieldSummary.textContent = enabled
+            ? `Shield: Active \u00b7 ${tabBlocked} tab / ${totalBlocked} total blocked (${rules} rules)`
+            : 'Shield: Disabled';
+        }
+      };
+      if (shieldBadge) {
+        shieldBadge.addEventListener('click', () => send('prefs.set_shield', currentPrefs.shield_enabled ? 'false' : 'true'));
+      }
+      if (shieldToggle) {
+        shieldToggle.addEventListener('change', () => send('prefs.set_shield', shieldToggle.checked ? 'true' : 'false'));
+      }
+      if (soundsToggle) {
+        soundsToggle.addEventListener('change', () => send('prefs.set_sounds', soundsToggle.checked ? 'true' : 'false'));
+      }
+      if (newTabLinksToggle) {
+        newTabLinksToggle.addEventListener('change', () => send('prefs.set_new_tab_links', newTabLinksToggle.checked ? 'true' : 'false'));
+      }
+      if (downloadsToggle) {
+        downloadsToggle.addEventListener('change', () => send('prefs.set_downloads', downloadsToggle.checked ? 'true' : 'false'));
+      }
+      if (trackingSelect) {
+        trackingSelect.addEventListener('change', () => send('prefs.set_tracking_prevention', trackingSelect.value));
+      }
+      if (httpsFirstToggle) {
+        httpsFirstToggle.addEventListener('change', () => send('prefs.set_https_first', httpsFirstToggle.checked ? 'true' : 'false'));
+      }
+      if (clearExitToggle) {
+        clearExitToggle.addEventListener('change', () => send('prefs.set_clear_cookies_on_exit', clearExitToggle.checked ? 'true' : 'false'));
+      }
+      if (clearSiteData) {
+        clearSiteData.addEventListener('click', () => send('privacy.clear_site_data', ''));
+      }
+      if (addressBookmark) {
+        addressBookmark.addEventListener('click', () => {
+          playUiSound('bookmark');
+          if (currentBookmarked) send('bookmark.remove', JSON.stringify({ url: lastAddress }));
+          else send('bookmark.add', '');
+        });
+      }
+      if (document.body && document.body.dataset) {
+        document.body.dataset.density = 'comfortable';
+        document.body.dataset.layout = 'top';
+        document.body.dataset.glow = 'on';
+      }
+
+      // Command palette: fast keyboard launcher across tabs, bookmarks, themes, and actions.
+      const PRESET_COMMANDS = [
+        ['pulse-crimson', 'Theme: Crimson'],
+        ['cyber-cyan', 'Theme: Cyan'],
+        ['neon-violet', 'Theme: Violet'],
+        ['toxic-emerald', 'Theme: Emerald'],
+        ['solar-amber', 'Theme: Amber'],
+        ['frost-minimal', 'Theme: Frost']
+      ];
+
+      const buildCommandItems = rawQuery => {
+        const query = String(rawQuery || '').trim();
+        const lower = query.toLowerCase();
+        const allItems = [];
+
+        if (contextTabId !== null) {
+          const targetTab = tabs.find(t => String(t.id) === contextTabId);
+          const targetId = contextTabId;
+          const targetName = targetTab ? tabDisplayTitle(targetTab) : 'Tab';
+          allItems.push(
+            { kind: 'TAB', title: targetTab && targetTab.pinned ? `Unpin "${targetName}"` : `Pin "${targetName}"`, meta: 'Pin', closes: true, run: () => send('tab.toggle_pin', targetId) },
+            { kind: 'TAB', title: targetTab && targetTab.muted ? `Unmute "${targetName}"` : `Mute "${targetName}"`, meta: 'Audio', closes: true, run: () => send('tab.toggle_mute', targetId) },
+            { kind: 'TAB', title: `Duplicate "${targetName}"`, meta: 'Duplicate', closes: true, run: () => send('tab.duplicate', targetId) },
+            { kind: 'TAB', title: `Close other tabs`, meta: `Keep ${targetName}`, closes: true, run: () => send('close_others', targetId) },
+            { kind: 'TAB', title: `Close "${targetName}"`, meta: 'Close', closes: true, run: () => send('close', targetId) },
+            { kind: 'ACTION', title: 'Reopen closed tab', meta: 'Ctrl+Shift+T', closes: true, run: () => send('reopen_closed', '') }
+          );
+          if (targetTab && !targetTab.active && !targetTab.sleeping) {
+            allItems.splice(1, 0, {
+              kind: 'TAB',
+              title: `Sleep "${targetName}"`,
+              meta: 'Save RAM',
+              closes: true,
+              run: () => send('tab.sleep', targetId)
+            });
+          }
+          return lower
+            ? allItems.filter(item =>
+                item.title.toLowerCase().includes(lower) ||
+                item.meta.toLowerCase().includes(lower)
+              )
+            : allItems;
+        }
+
+        for (const tab of tabs) {
+          const id = String(tab.id);
+          const label = tabDisplayTitle(tab);
+          allItems.push({
+            kind: tab.sleeping && !tab.active ? 'SLEEPING' : 'TAB',
+            title: label,
+            meta: tab.url,
+            closes: true,
+            run: () => send('select', id)
+          });
+        }
+        for (const bm of savedBookmarks) {
+          if (!bm || !bm.url) continue;
+          allItems.push({
+            kind: 'BOOKMARK',
+            title: String(bm.title || tabLabel(bm.url)),
+            meta: String(bm.url),
+            closes: true,
+            run: () => send('bookmark.open', JSON.stringify({ url: String(bm.url) }))
+          });
+        }
+        allItems.push(
+          { kind: 'ACTION', title: 'New tab', meta: 'Ctrl+T', closes: true, run: () => send('add', '') },
+          { kind: 'ACTION', title: 'New private tab', meta: 'Ctrl+Shift+N', closes: true, run: () => send('add_private', '') },
+          { kind: 'ACTION', title: 'Find in page', meta: 'Ctrl+F', closes: false, run: () => setOpenPanel('find') },
+          { kind: 'ACTION', title: 'Open downloads', meta: 'Ctrl+J', closes: false, run: () => setOpenPanel('downloads') },
+          { kind: 'ACTION', title: 'Pin / unpin active tab', meta: 'Tab', closes: true, run: () => send('tab.toggle_pin', '') },
+          { kind: 'ACTION', title: 'Mute / unmute active tab', meta: 'Audio', closes: true, run: () => send('tab.toggle_mute', '') },
+          { kind: 'ACTION', title: 'Update Shield filter lists', meta: 'Shield', closes: true, run: () => send('shield.update_lists', '') },
+          { kind: 'ACTION', title: 'Clear cookies & site data', meta: 'Privacy', closes: true, run: () => send('privacy.clear_site_data', '') },
+          { kind: 'ACTION', title: 'Toggle bookmarks bar', meta: 'Ctrl+Shift+B', closes: true, run: () => send('prefs.set_bookmarks_bar', currentPrefs.show_bookmarks_bar ? 'false' : 'true') },
+          { kind: 'ACTION', title: 'Toggle fullscreen', meta: 'F11', closes: true, run: () => send('window.toggle_fullscreen', '') },
+          { kind: 'ACTION', title: 'Open DevTools', meta: 'F12', closes: true, run: () => send('page.devtools', '') },
+          { kind: 'ACTION', title: 'Reopen closed tab', meta: 'Ctrl+Shift+T', closes: true, run: () => send('reopen_closed', '') },
+          { kind: 'ACTION', title: 'Duplicate active tab', meta: 'Tab', closes: true, run: () => send('duplicate', '') },
+          { kind: 'ACTION', title: 'Close other tabs', meta: 'Tabs', closes: true, run: () => send('close_others', '') },
+          { kind: 'ACTION', title: 'Sleep inactive tabs', meta: 'RAM Saver', closes: true, run: () => send('tabs.sleep_inactive', '') },
+          { kind: 'ACTION', title: 'Zoom in', meta: 'Ctrl++', closes: true, run: () => send('zoom.in', '') },
+          { kind: 'ACTION', title: 'Zoom out', meta: 'Ctrl+-', closes: true, run: () => send('zoom.out', '') },
+          { kind: 'ACTION', title: 'Reset zoom', meta: 'Ctrl+0', closes: true, run: () => send('zoom.reset', '') },
+          { kind: 'ACTION', title: 'Go to start page', meta: 'Alt+Home', closes: true, run: () => send('home', '') },
+          { kind: 'ACTION', title: 'Open bookmarks', meta: 'Ctrl+D', closes: false, run: () => setOpenPanel('bookmarks') },
+          { kind: 'ACTION', title: 'Open history', meta: 'Ctrl+H', closes: false, run: () => setOpenPanel('history') },
+          { kind: 'ACTION', title: 'Open customize & RAM', meta: 'Ctrl+,', closes: false, run: () => setOpenPanel('customize') },
+          { kind: 'ACTION', title: 'Toggle accent glow', meta: 'Theme', closes: true, run: () => send('prefs.set_glow', currentPrefs.glow ? 'false' : 'true') },
+          { kind: 'ACTION', title: 'Toggle compact mode', meta: 'Layout', closes: true, run: () => send('prefs.set_density', currentPrefs.density === 'compact' ? 'comfortable' : 'compact') },
+          { kind: 'ACTION', title: 'Toggle vertical sidebar layout', meta: 'Layout', closes: true, run: () => send('prefs.set_layout', currentPrefs.layout === 'sidebar' ? 'top' : 'sidebar') },
+          { kind: 'ACTION', title: 'Toggle Pulse Shield (Ad Blocker)', meta: 'Shield', closes: true, run: () => send('prefs.set_shield', currentPrefs.shield_enabled ? 'false' : 'true') },
+          { kind: 'ACTION', title: 'Toggle UI sounds', meta: 'Audio', closes: true, run: () => send('prefs.set_sounds', currentPrefs.sounds ? 'false' : 'true') },
+          { kind: 'ACTION', title: 'Toggle new-tab links', meta: 'Popups', closes: true, run: () => send('prefs.set_new_tab_links', currentPrefs.allow_new_tab_links ? 'false' : 'true') },
+          { kind: 'ACTION', title: 'Toggle downloads', meta: 'Files', closes: true, run: () => send('prefs.set_downloads', currentPrefs.allow_downloads ? 'false' : 'true') }
+        );
+        for (const imp of currentPrefs.importers || []) {
+          allItems.push({
+            kind: 'IMPORT',
+            title: `Import bookmarks from ${imp.label}`,
+            meta: String(imp.id || ''),
+            closes: true,
+            run: () => send('bookmarks.import', String(imp.id || ''))
+          });
+        }
+        for (const [id, title] of PRESET_COMMANDS) {
+          allItems.push({
+            kind: 'THEME',
+            title,
+            meta: id,
+            closes: true,
+            run: () => send('prefs.set_preset', id)
+          });
+        }
+
+        const filtered = lower
+          ? allItems.filter(item =>
+              item.title.toLowerCase().includes(lower) ||
+              item.meta.toLowerCase().includes(lower) ||
+              item.kind.toLowerCase().includes(lower)
+            )
+          : allItems;
+
+        if (query) {
+          filtered.push({
+            kind: 'GO',
+            title: 'Go to or search',
+            meta: query,
+            closes: true,
+            run: () => send('navigate', query)
+          });
+        }
+        return filtered;
+      };
+
+      const executeCommandItem = item => {
+        if (!item) return;
+        if (item.closes) setOpenPanel('');
+        item.run();
+      };
+
+      commandRenderer = () => {
+        commandResults = buildCommandItems(commandInput.value);
+        if (commandIndex >= commandResults.length) commandIndex = Math.max(0, commandResults.length - 1);
+        const nodes = commandResults.map((item, idx) => {
+          const li = document.createElement('li');
+          li.setAttribute('role', 'presentation');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = idx === commandIndex ? 'command-item is-selected' : 'command-item';
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('aria-selected', String(idx === commandIndex));
+          btn.addEventListener('click', () => executeCommandItem(item));
+
+          const kind = document.createElement('span');
+          kind.className = 'command-kind';
+          kind.textContent = item.kind;
+          const title = document.createElement('span');
+          title.className = 'command-title';
+          title.textContent = item.title;
+          const meta = document.createElement('span');
+          meta.className = 'command-meta';
+          meta.textContent = item.meta;
+
+          btn.append(kind, title, meta);
+          li.append(btn);
+          return li;
+        });
+        commandList.replaceChildren(...nodes);
+        commandEmpty.hidden = commandResults.length !== 0;
+      };
+
+      commandTrigger.addEventListener('click', () => togglePanel('command'));
+      commandClose.addEventListener('click', () => { setOpenPanel(''); commandTrigger.focus(); });
+      commandInput.addEventListener('input', () => {
+        commandIndex = 0;
+        commandRenderer();
+      });
+      commandInput.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (commandResults.length > 0) {
+            commandIndex = (commandIndex + 1) % commandResults.length;
+            commandRenderer();
+          }
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          if (commandResults.length > 0) {
+            commandIndex = (commandIndex - 1 + commandResults.length) % commandResults.length;
+            commandRenderer();
+          }
+        } else if (event.key === 'Enter') {
+          event.preventDefault();
+          executeCommandItem(commandResults[commandIndex]);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          setOpenPanel('');
+          commandTrigger.focus();
+        }
+      });
+
+      // Find-in-page panel wiring.
+      window.setFindCounts = state => {
+        if (!findCounts) return;
+        const total = Number(state && state.total) || 0;
+        const active = total > 0 ? Math.max(0, Number(state.active) || 0) + 1 : 0;
+        findCounts.textContent = `${active} / ${total}`;
+      };
+      findInput.addEventListener('input', () => send('find.query', findInput.value));
+      findInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          send(event.shiftKey ? 'find.prev' : 'find.next', '');
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          setOpenPanel('');
+        }
+      });
+      findPrev.addEventListener('click', () => send('find.prev', ''));
+      findNext.addEventListener('click', () => send('find.next', ''));
+      findClose.addEventListener('click', () => setOpenPanel(''));
+
+      // Downloads panel wiring.
+      window.setDownloads = items => {
+        const list = Array.isArray(items) ? items : [];
+        const nodes = list.map(rec => {
+          const id = String(rec.id);
+          const li = document.createElement('li');
+          li.className = 'download-item';
+          const meta = document.createElement('div');
+          meta.className = 'download-meta';
+          const name = document.createElement('span');
+          name.className = 'download-name';
+          name.textContent = String(rec.filename || 'file');
+          const st = document.createElement('span');
+          const statusVal = String(rec.status || '');
+          st.className = `download-status is-${statusVal}`;
+          st.textContent = statusVal;
+          meta.append(name, st);
+          li.append(meta);
+          if (rec.status === 'completed') {
+            const openBtn = document.createElement('button');
+            openBtn.type = 'button';
+            openBtn.className = 'action-btn';
+            openBtn.textContent = 'Open';
+            openBtn.addEventListener('click', () => send('downloads.open', id));
+            li.append(openBtn);
+          }
+          const revealBtn = document.createElement('button');
+          revealBtn.type = 'button';
+          revealBtn.className = 'action-btn';
+          revealBtn.textContent = 'Folder';
+          revealBtn.addEventListener('click', () => send('downloads.reveal', id));
+          li.append(revealBtn);
+          return li;
+        });
+        downloadsList.replaceChildren(...nodes);
+        downloadsEmpty.hidden = list.length !== 0;
+      };
+      downloadsClear.addEventListener('click', () => send('downloads.clear', ''));
+      downloadsClose.addEventListener('click', () => {
+        setOpenPanel('');
+        if (downloadsButton) downloadsButton.focus();
+      });
+      if (downloadsButton) downloadsButton.addEventListener('click', () => togglePanel('downloads'));
+      if (shieldUpdate) shieldUpdate.addEventListener('click', () => send('shield.update_lists', ''));
+      if (openDownloads) openDownloads.addEventListener('click', () => setOpenPanel('downloads'));
+      if (openPrivate) openPrivate.addEventListener('click', () => send('add_private', ''));
+
+      // Tabbed sub-navigation inside Customize & Performance.
+      const setCustomizeTab = name => {
+        const active = name || 'theme';
+        document.querySelectorAll('[data-customize-tab]').forEach(btn => {
+          btn.setAttribute('aria-selected', String(btn.dataset.customizeTab === active));
+        });
+        document.querySelectorAll('[data-customize-pane]').forEach(pane => {
+          pane.hidden = pane.dataset.customizePane !== active;
+        });
+      };
+      window.setCustomizeTab = setCustomizeTab;
+      document.querySelectorAll('[data-customize-tab]').forEach(btn => {
+        btn.addEventListener('click', () => setCustomizeTab(btn.dataset.customizeTab));
+      });
+
+      // Per-site permissions controls.
+      const permElements = {
+        microphone: permMic,
+        camera: permCam,
+        geolocation: permGeo,
+        notifications: permNotif
+      };
+      window.setSitePermissions = state => {
+        if (!state || typeof state !== 'object') return;
+        const origin = typeof state.origin === 'string' ? state.origin : '';
+        const writable = state.writable !== false;
+        const grants = Array.isArray(state.grants) ? state.grants : [];
+        if (sitePermsOrigin) {
+          sitePermsOrigin.textContent = origin
+            ? `Permissions: ${origin}`
+            : 'Site permissions: local page';
+        }
+        for (const [key, el] of Object.entries(permElements)) {
+          if (!el) continue;
+          const on = grants.includes(key);
+          el.checked = on;
+          el.setAttribute('aria-checked', String(on));
+          el.disabled = !writable || !origin;
+        }
+      };
+      for (const [key, el] of Object.entries(permElements)) {
+        if (!el) continue;
+        el.addEventListener('change', () => {
+          send('site_perm.set', JSON.stringify({ permission: key, allowed: el.checked }));
+        });
+      }
+
+      const renderOmnibox = rawQuery => {
+        if (!omniboxPanel || !omniboxList) return;
+        const q = String(rawQuery || '').trim().toLowerCase();
+        if (!q || q.length < 1) {
+          omniboxResults = [];
+          if (openPanel === 'omnibox') setOpenPanel('');
+          return;
+        }
+        const results = [];
+        const seen = new Set();
+        const pushMatch = (kind, title, meta, run) => {
+          const key = `${kind}:${meta}`;
+          if (seen.has(key) || results.length >= 7) return;
+          seen.add(key);
+          results.push({ kind, title, meta, run });
+        };
+        for (const tab of tabs) {
+          const t = tabDisplayTitle(tab);
+          if (t.toLowerCase().includes(q) || String(tab.url || '').toLowerCase().includes(q)) {
+            pushMatch('TAB', t, tab.url, () => send('select', String(tab.id)));
+          }
+        }
+        for (const bm of savedBookmarks) {
+          const t = String((bm && (bm.title || bm.url)) || '');
+          const u = String((bm && bm.url) || '');
+          if (t.toLowerCase().includes(q) || u.toLowerCase().includes(q)) {
+            pushMatch('BOOKMARK', t, u, () => send('bookmark.open', JSON.stringify({ url: u })));
+          }
+        }
+        for (const h of savedHistory) {
+          const u = String((h && h.url) || '');
+          if (u.toLowerCase().includes(q)) {
+            pushMatch('HISTORY', tabLabel(u), u, () => send('navigate', u));
+          }
+        }
+        omniboxResults = results;
+        if (results.length === 0) {
+          if (openPanel === 'omnibox') setOpenPanel('');
+          return;
+        }
+        if (omniboxIndex >= results.length) omniboxIndex = 0;
+        const nodes = results.map((item, idx) => {
+          const li = document.createElement('li');
+          li.setAttribute('role', 'presentation');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = idx === omniboxIndex ? 'command-item is-selected' : 'command-item';
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('aria-selected', String(idx === omniboxIndex));
+          btn.addEventListener('click', () => {
+            dirty = false;
+            setOpenPanel('');
+            item.run();
+          });
+          const kind = document.createElement('span');
+          kind.className = 'command-kind';
+          kind.textContent = item.kind;
+          const title = document.createElement('span');
+          title.className = 'command-title';
+          title.textContent = item.title;
+          const meta = document.createElement('span');
+          meta.className = 'command-meta';
+          meta.textContent = item.meta;
+          btn.append(kind, title, meta);
+          li.append(btn);
+          return li;
+        });
+        omniboxList.replaceChildren(...nodes);
+        if (openPanel !== 'omnibox') setOpenPanel('omnibox');
+      };
+
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const value = address.value.trim();
+        if (!value) return;
+        dirty = false;
+        if (openPanel === 'omnibox') setOpenPanel('');
+        send('navigate', value);
+      });
+
+      address.addEventListener('input', () => {
+        dirty = true;
+        omniboxIndex = 0;
+        renderOmnibox(address.value);
+      });
+      address.addEventListener('focus', () => { addressWasFocused = false; });
+      address.addEventListener('mouseup', event => {
+        if (!addressWasFocused) {
+          event.preventDefault();
+          address.select();
+          addressWasFocused = true;
+        }
+      });
+      tabItems.addEventListener('wheel', event => {
+        if (document.body.dataset.layout === 'sidebar') return;
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && typeof tabItems.scrollLeft === 'number') {
+          event.preventDefault();
+          tabItems.scrollLeft += event.deltaY;
+        }
+      });
+      bookmarksList.addEventListener('wheel', event => {
+        if (document.body.dataset.layout === 'sidebar') return;
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && typeof bookmarksList.scrollLeft === 'number') {
+          event.preventDefault();
+          bookmarksList.scrollLeft += event.deltaY;
+        }
+      });
+
+      address.addEventListener('keydown', event => {
+        if (openPanel === 'omnibox' && omniboxResults.length > 0) {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            omniboxIndex = (omniboxIndex + 1) % omniboxResults.length;
+            renderOmnibox(address.value);
+            return;
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            omniboxIndex = (omniboxIndex - 1 + omniboxResults.length) % omniboxResults.length;
+            renderOmnibox(address.value);
+            return;
+          }
+          if (event.key === 'Enter' && omniboxIndex >= 0 && omniboxResults[omniboxIndex]) {
+            event.preventDefault();
+            const chosen = omniboxResults[omniboxIndex];
+            dirty = false;
+            setOpenPanel('');
+            chosen.run();
+            return;
+          }
+        }
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        if (openPanel === 'omnibox') {
+          setOpenPanel('');
+          return;
+        }
+        dirty = false;
+        address.value = lastAddress;
+        address.select();
+      });
+
+      newTab.addEventListener('click', () => send('add', ''));
+
+      bookmarksButton.addEventListener('click', () => togglePanel('bookmarks'));
+      bookmarksClose.addEventListener('click', () => { setOpenPanel(''); bookmarksButton.focus(); });
+      bookmarkAdd.addEventListener('click', () => send('bookmark.add', ''));
+      bookmarkRemove.addEventListener('click', () => send('bookmark.remove', JSON.stringify({ url: lastAddress })));
+
+      document.querySelectorAll('[data-action]').forEach(button => {
+        button.addEventListener('click', () => send(button.dataset.action, ''));
+      });
+
+      document.querySelectorAll('[data-win-action]').forEach(button => {
+        button.addEventListener('click', () => {
+          const action = button.dataset.winAction;
+          if (action === 'minimize') send('window.minimize', '');
+          else if (action === 'maximize') send('window.toggle_maximize', '');
+          else if (action === 'close') send('window.close', '');
+        });
+      });
+
+      document.querySelectorAll('[data-win-drag]').forEach(area => {
+        area.addEventListener('mousedown', event => {
+          if (event.button === 0 && event.detail === 1) {
+            event.preventDefault();
+            send('window.drag', '');
+          }
+        });
+        area.addEventListener('dblclick', event => {
+          event.preventDefault();
+          send('window.toggle_maximize', '');
+        });
+      });
+
+      window.setWindowMaximized = maximized => {
+        const isMax = !!maximized;
+        if (document.body && document.body.dataset) {
+          document.body.dataset.maximized = isMax ? 'true' : 'false';
+        }
+        const label = isMax ? 'Restore window' : 'Maximize window';
+        const title = isMax ? 'Restore' : 'Maximize';
+        document.querySelectorAll('[data-win-action="maximize"]').forEach(btn => {
+          btn.setAttribute('aria-label', label);
+          btn.title = title;
+        });
+      };
+
+      tabItems.addEventListener('keydown', event => {
+        const current = document.activeElement;
+        if (!current || !current.classList.contains('tab-select')) return;
+
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          send('close', current.dataset.tabId);
+          return;
+        }
+
+        const buttons = tabButtons();
+        const index = buttons.indexOf(current);
+        if (index === -1) return;
+
+        let nextIndex = null;
+        const isSidebar = document.body && document.body.dataset && document.body.dataset.layout === 'sidebar';
+        if (event.key === 'ArrowRight' || (isSidebar && event.key === 'ArrowDown')) nextIndex = (index + 1) % buttons.length;
+        else if (event.key === 'ArrowLeft' || (isSidebar && event.key === 'ArrowUp')) nextIndex = (index - 1 + buttons.length) % buttons.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = buttons.length - 1;
+        if (nextIndex === null) return;
+
+        event.preventDefault();
+        const next = buttons[nextIndex];
+        next.focus();
+        send('select', next.dataset.tabId);
+      });
+
+      document.addEventListener('keydown', event => {
+        if (event.ctrlKey && !event.altKey && !event.metaKey) {
+          const key = event.key.toLowerCase();
+          if (event.shiftKey && key === 't') {
+            event.preventDefault();
+            send('reopen_closed', '');
+            return;
+          }
+          if (event.shiftKey && key === 'n') {
+            event.preventDefault();
+            send('add_private', '');
+            return;
+          }
+          if (event.shiftKey && key === 'r') {
+            event.preventDefault();
+            send('reload', '');
+            return;
+          }
+          if (event.shiftKey && key === 'i') {
+            event.preventDefault();
+            send('page.devtools', '');
+            return;
+          }
+          if (event.shiftKey && key === 'b') {
+            event.preventDefault();
+            send('prefs.set_bookmarks_bar', currentPrefs.show_bookmarks_bar ? 'false' : 'true');
+            return;
+          }
+          if (!event.shiftKey && key >= '1' && key <= '9') {
+            event.preventDefault();
+            const targetIndex = key === '9' ? tabs.length - 1 : Number(key) - 1;
+            const target = tabs[targetIndex];
+            if (target) send('select', String(target.id));
+            return;
+          }
+          switch (key) {
+            case 't':
+              event.preventDefault();
+              send('add', '');
+              return;
+            case 'w':
+            case 'f4':
+              event.preventDefault();
+              closeActive();
+              return;
+            case 'pagedown':
+              event.preventDefault();
+              cycleTab(1);
+              return;
+            case 'pageup':
+              event.preventDefault();
+              cycleTab(-1);
+              return;
+            case 'l':
+              event.preventDefault();
+              window.focusAddress();
+              return;
+            case 'k':
+              event.preventDefault();
+              togglePanel('command');
+              return;
+            case 'f':
+              event.preventDefault();
+              togglePanel('find');
+              return;
+            case 'j':
+              event.preventDefault();
+              togglePanel('downloads');
+              return;
+            case 'r':
+              event.preventDefault();
+              send('reload', '');
+              return;
+            case 'tab':
+              event.preventDefault();
+              cycleTab(event.shiftKey ? -1 : 1);
+              return;
+            case 'd':
+              event.preventDefault();
+              togglePanel('bookmarks');
+              return;
+            case 'h':
+              event.preventDefault();
+              togglePanel('history');
+              return;
+            case ',':
+              event.preventDefault();
+              togglePanel('customize');
+              return;
+            case '=':
+            case '+':
+              event.preventDefault();
+              send('zoom.in', '');
+              return;
+            case '-':
+              event.preventDefault();
+              send('zoom.out', '');
+              return;
+            case '0':
+              event.preventDefault();
+              send('zoom.reset', '');
+              return;
+          }
+        }
+
+        if (event.key === 'Escape' && panelOpen()) {
+          event.preventDefault();
+          const trigger = panelElements(openPanel).button;
+          setOpenPanel('');
+          trigger.focus();
+          return;
+        }
+
+        if (event.altKey && event.key === 'Home') {
+          event.preventDefault();
+          send('home', '');
+          return;
+        }
+
+        if (event.altKey && event.key === 'ArrowLeft') {
+          event.preventDefault();
+          send('back', '');
+          return;
+        }
+        if (event.altKey && event.key === 'ArrowRight') {
+          event.preventDefault();
+          send('forward', '');
+          return;
+        }
+        if (event.key === 'F5') {
+          event.preventDefault();
+          send('reload', '');
+          return;
+        }
+        if (event.key === 'F11') {
+          event.preventDefault();
+          send('window.toggle_fullscreen', '');
+          return;
+        }
+        if (event.key === 'F12') {
+          event.preventDefault();
+          send('page.devtools', '');
+        }
+      });
+
+      send('ready', '');
+    })();
+  </script>
+</body>
+</html>

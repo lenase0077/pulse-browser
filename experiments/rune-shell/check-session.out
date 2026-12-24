@@ -1,0 +1,46 @@
+=== CASE=restore exit= timed_out=False ===
+RUNE_SHELL bookmarks startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-bookmarks.json count=0 writable=true error=false
+RUNE_SHELL session startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-session-check-ac03b6d5f33f\restore-session.json tabs=2 active=1 writable=true error=false
+RUNE_SHELL webview2_child=created tab=1 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL webview2_child=created tab=2 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL_SESSION_SELFTEST startup case=restore writable=true error_visible=false tabs=2 active=2 url=https://example.com/ path=C:\Users\leand\AppData\Local\Temp\rune-shell-session-check-ac03b6d5f33f\restore-session.json
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=false
+RUNE_SHELL_SESSION_SELFTEST restored ok=true tabs=2 active=2 urls=[https://rune-home.localhost/, https://example.com/] webviews=2 sanitized=true ipc=none
+RUNE_SHELL session persist path=C:\Users\leand\AppData\Local\Temp\rune-shell-session-check-ac03b6d5f33f\restore-session.json tabs=2 active=0 ipc=none
+RUNE_SHELL_TABS select id=1 tabs=2 active=1 ipc=none
+RUNE_SHELL_SESSION_SELFTEST persist ok=true active_index_0=true both_urls=true aliases_dropped=true ipc=none
+RUNE_SHELL_SESSION_SELFTEST done
+RUNE_SHELL_TABS teardown dropped=2 webviews_remaining=0
+--- stderr (filtered) ---
+--- file after ---
+{
+  "tabs": [
+    "https://rune-home.localhost/",
+    "https://example.com/"
+  ],
+  "active_index": 0
+}
+=== CASE=malformed exit= timed_out=False ===
+RUNE_SHELL bookmarks startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-bookmarks.json count=0 writable=true error=false
+RUNE_SHELL session startup path=C:\Users\leand\AppData\Local\Temp\rune-shell-session-check-ac03b6d5f33f\malformed-session.json tabs=1 active=0 writable=false error=true
+RUNE_SHELL webview2_child=created tab=1 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL_SESSION_SELFTEST startup case=malformed writable=false error_visible=true tabs=1 active=1 url=https://rune-home.localhost/ path=C:\Users\leand\AppData\Local\Temp\rune-shell-session-check-ac03b6d5f33f\malformed-session.json
+RUNE_SHELL nav allowed tab=1 url=https://rune-home.localhost/ ipc=none
+RUNE_SHELL page_load tab=1 event=started url=https://rune-home.localhost/
+RUNE_SHELL page_load tab=1 event=finished url=https://rune-home.localhost/
+RUNE_SHELL webview2_child=created tab=2 url=about:blank ipc=none remote_no_ipc=true
+RUNE_SHELL session persist SKIPPED reason=disabled ipc=none
+RUNE_SHELL_TABS add id=2 tabs=2 active=2 ipc=none
+RUNE_SHELL session persist SKIPPED reason=disabled ipc=none
+RUNE_SHELL_SESSION_SELFTEST malformed preserved=true writes_disabled=true error_visible=true tabs=2 ipc=none
+RUNE_SHELL current_url tab=1 event_url=https://rune-home.localhost/ nav_target=https://rune-home.localhost/ webview_url=https://rune-home.localhost/ resolved=https://rune-home.localhost/ known=true can_go_back=false can_go_forward=false
+RUNE_SHELL_TABS teardown dropped=2 webviews_remaining=0
+--- stderr (filtered) ---
+RUNE_SHELL session load FAILED; writes disabled: session JSON error: expected ident at line 1 column 14
+--- file after ---
+{ "tabs": [ this is not JSON
+MALFORMED_FILE_UNCHANGED=True
+WORKDIR=C:\Users\leand\AppData\Local\Temp\rune-shell-session-check-ac03b6d5f33f
