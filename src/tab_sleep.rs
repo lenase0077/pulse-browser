@@ -50,23 +50,25 @@ mod tests {
 
     #[test]
     fn disabled_when_sleep_after_is_zero() {
-        let now = Instant::now();
+        let base = Instant::now();
+        let now = base + Duration::from_secs(3600);
         let active = TabId::from_raw(1);
         let bg = TabId::from_raw(2);
         let mut last = HashMap::new();
-        last.insert(bg, now - Duration::from_secs(3600));
+        last.insert(bg, base);
         assert!(tabs_to_sleep(active, &[active, bg], &last, now, Duration::ZERO).is_empty());
     }
 
     #[test]
     fn never_sleeps_active_tab_and_respects_threshold() {
-        let now = Instant::now();
+        let base = Instant::now();
+        let now = base + Duration::from_secs(10_000);
         let t1 = TabId::from_raw(1);
         let t2 = TabId::from_raw(2);
         let t3 = TabId::from_raw(3);
         let t4 = TabId::from_raw(4);
         let mut last = HashMap::new();
-        last.insert(t1, now - Duration::from_secs(10_000)); // active: must not sleep
+        last.insert(t1, base); // active: must not sleep
         last.insert(t2, now - Duration::from_secs(899)); // just under threshold
         last.insert(t3, now - Duration::from_secs(900)); // exact threshold
         last.insert(t4, now - Duration::from_secs(1800)); // over threshold

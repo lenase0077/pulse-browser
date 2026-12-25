@@ -15,6 +15,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $previousLocalAppData = $env:LOCALAPPDATA
 $browsers = @()
 $server = $null
+$cleanupRoots = @()
 
 function Wait-Until($check, [string]$message) {
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -181,6 +182,7 @@ try {
 
     # Normal isolated profile.
     $testRoot = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-history-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot 'Pulse Browser') | Out-Null
     $executable = Join-Path $testRoot 'pulse-history.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable
@@ -329,6 +331,7 @@ try {
 
     # Second isolated profile: malformed history file must remain unchanged.
     $testRoot2 = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-history-bad-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot2
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot2 'Pulse Browser') | Out-Null
     $executable2 = Join-Path $testRoot2 'pulse-history-bad.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable2
@@ -387,6 +390,7 @@ try {
     # delayed request has started before consent is enabled; a redirect then
     # completes after consent is ON. Generation must remain the OFF generation.
     $testRoot3 = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-history-race-off-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot3
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot3 'Pulse Browser') | Out-Null
     $executable3 = Join-Path $testRoot3 'pulse-history-race-off.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable3
@@ -453,6 +457,7 @@ try {
     # the same in-flight navigation completes. The changed generation must prevent
     # capture even though consent is on at completion.
     $testRoot4 = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-history-race-toggle-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot4
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot4 'Pulse Browser') | Out-Null
     $executable4 = Join-Path $testRoot4 'pulse-history-race-toggle.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable4
@@ -533,4 +538,11 @@ try {
         }
     }
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id }
+    foreach ($dir in $cleanupRoots) {
+        if (-not $dir) { continue }
+        for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $dir); $i++) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 400 }
+        }
+    }
 }

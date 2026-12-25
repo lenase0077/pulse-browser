@@ -205,12 +205,12 @@ fn escape_html(raw: &str) -> String {
     out
 }
 
-/// Renders up to 8 validated bookmarks as a zero-JS Speed Dial grid.
+/// Renders up to 12 validated bookmarks as a zero-JS Speed Dial grid.
 pub fn render_speed_dial_html(bookmarks: &[Bookmark]) -> String {
     let mut cards = String::new();
     let mut count = 0usize;
     for bm in bookmarks {
-        if count >= 8 {
+        if count >= 12 {
             break;
         }
         let Some(safe_url) = validate_bookmark_url(&bm.url) else {
@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn speed_dial_escapes_html_caps_at_eight_and_handles_empty() {
+    fn speed_dial_escapes_html_caps_at_twelve_and_handles_empty() {
         let empty = render_speed_dial_html(&[]);
         assert!(empty.contains("dial-empty"));
 
@@ -547,7 +547,7 @@ mod tests {
             html.contains("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;hi&#39;")
         );
 
-        let many: Vec<Bookmark> = (0..12)
+        let many: Vec<Bookmark> = (0..16)
             .map(|i| Bookmark {
                 url: format!("https://site{i}.example/"),
                 title: format!("Site {i}"),
@@ -555,7 +555,7 @@ mod tests {
             })
             .collect();
         let grid = render_speed_dial_html(&many);
-        assert_eq!(grid.matches("class=\"dial-card\"").count(), 8);
+        assert_eq!(grid.matches("class=\"dial-card\"").count(), 12);
 
         let template =
             b"<!doctype html><html><head></head><body><!-- PULSE_SPEED_DIAL --></body></html>";

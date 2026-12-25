@@ -123,15 +123,24 @@ const ids = [
   'shield-badge', 'shield-toggle', 'shield-summary', 'sounds-toggle',
   'new-tab-links-toggle', 'downloads-toggle', 'tracking-select', 'https-first-toggle',
   'clear-exit-toggle', 'clear-site-data', 'bookmarks-bar-toggle',
-  'omnibox-panel', 'omnibox-list', 'importer-row',
+  'drawer-resizer', 'bookmark-save-panel', 'bookmark-save-label',
+  'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions',
+  'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close',
+  'omnibox-panel', 'omnibox-list', 'importer-row', 'import-html',
   'find-panel', 'find-input', 'find-counts', 'find-prev', 'find-next', 'find-close',
   'downloads-button', 'downloads-panel', 'downloads-list', 'downloads-empty', 'downloads-clear', 'downloads-close',
   'shield-update', 'open-downloads', 'open-private',
+  'reload-button', 'history-search',
+  'bookmarks-manage-btn', 'bookmarks-manager-panel', 'bookmarks-manager-close',
+  'bookmarks-manager-search', 'bookmarks-manager-folders', 'bookmarks-manager-list', 'bookmarks-manager-empty',
+  'tab-menu-panel', 'tab-menu-title', 'tab-menu-reload', 'tab-menu-duplicate',
+  'tab-menu-pin', 'tab-menu-mute', 'tab-menu-sleep', 'tab-menu-close-others',
+  'tab-menu-reopen', 'tab-menu-close-tab', 'tab-menu-close',
   'site-perms-origin', 'perm-microphone', 'perm-camera', 'perm-geolocation', 'perm-notifications',
   'titlebar-drag', 'win-minimize', 'win-maximize', 'win-close'
 ];
 for (const id of ids) {
-  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id.startsWith('perm-')
+  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id.startsWith('perm-')
     ? 'input'
     : id === 'address-form' ? 'form'
     : id === 'sleep-select' || id === 'search-engine-select' || id === 'tracking-select' ? 'select'
@@ -139,13 +148,14 @@ for (const id of ids) {
   all[id] = new El(tag, id);
   body.append(all[id]);
 }
-for (const id of ['bookmarks-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
+for (const id of ['bookmarks-panel', 'bookmark-save-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
   all[id].hidden = true;
   if (id === 'command-panel') all['command-trigger'].setAttribute('aria-expanded', 'false');
-  else if (id !== 'find-panel' && id !== 'omnibox-panel') {
+  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-save-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
     all[id.replace('-panel', '-button')].setAttribute('aria-expanded', 'false');
   }
 }
+for (const id of ['bookmark-save-label', 'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions', 'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close']) all['bookmark-save-panel'].append(all[id]);
 for (const id of ['find-input', 'find-counts', 'find-prev', 'find-next', 'find-close']) all['find-panel'].append(all[id]);
 for (const id of ['downloads-list', 'downloads-empty', 'downloads-clear', 'downloads-close']) all['downloads-panel'].append(all[id]);
 for (const id of ['bookmarks-close', 'bookmark-add', 'bookmark-remove']) all['bookmarks-panel'].append(all[id]);
@@ -212,6 +222,9 @@ const state = () => ({
 const key = (props) => body.dispatch('keydown', { key: '', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...props });
 
 assert.deepStrictEqual(state(), { b: [true, 'false'], h: [true, 'false'], ipc: [] }, 'initial state');
+
+// Switch to Sidebar layout to verify inline panel exclusivity (Top mode uses right drawer).
+window.setPreferences({ preset: 'pulse-crimson', layout: 'sidebar', writable: true });
 
 bBtn.dispatch('click');
 assert.deepStrictEqual(state(), { b: [false, 'true'], h: [true, 'false'], ipc: ['compact'] }, 'bookmarks bar opens compact');
@@ -313,6 +326,7 @@ window.setPreferences({
   preset: 'cyber-cyan',
   accent_override: '#22d3ee',
   density: 'compact',
+  layout: 'sidebar',
   glow: false,
   sleep_after_secs: 300,
   writable: true,
@@ -348,17 +362,32 @@ assert.strictEqual(tabNodes[1].classList.contains('is-sleeping'), true, 'sleepin
 assert.strictEqual(tabNodes[0].querySelector('.tab-label').textContent, 'New Tab', 'start page tab labeled New Tab');
 assert.strictEqual(tabNodes[1].querySelector('.tab-label').textContent, 'rust-lang.org', 'www prefix stripped from tab label');
 
-// Origin badge & real back/forward state.
+// Origin badge, clean New Tab address bar, clickable padlock, reload/stop, & tab context menu.
 window.setAddress('https://pulse-home.localhost/', true);
-assert.strictEqual(all['address-badge'].textContent, 'LOCAL', 'start page badge is LOCAL');
+assert.strictEqual(all['address-badge'].dataset.scheme, 'local', 'start page badge scheme is local');
+assert.strictEqual(all['address'].value, '', 'start page keeps address bar clean');
 window.setAddress('https://example.com/', true);
-assert.strictEqual(all['address-badge'].textContent, 'HTTPS', 'https badge is HTTPS');
+assert.strictEqual(all['address-badge'].dataset.scheme, 'https', 'https badge scheme is https');
+assert.strictEqual(all['address'].value, 'https://example.com/', 'https page shows URL in address bar');
+all['address-badge'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'drawer.open_customize_tab', value: 'privacy' }, 'clicking HTTPS padlock opens Privacy & Sites');
 window.setAddress('http://localhost:3000/', true);
-assert.strictEqual(all['address-badge'].textContent, 'HTTP', 'http badge is HTTP');
+assert.strictEqual(all['address-badge'].dataset.scheme, 'http', 'http badge scheme is http');
+
+window.setLoading(true);
+assert.strictEqual(all['reload-button'].dataset.action, 'stop', 'loading swaps reload button to stop');
+window.setLoading(false);
+assert.strictEqual(all['reload-button'].dataset.action, 'reload', 'idle restores reload button');
+
+tabNodes[0].dispatch('contextmenu');
+assert.strictEqual(all['tab-menu-panel'].hidden, false, 'right-clicking tab opens tab menu panel');
+all['tab-menu-close-others'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'close_others', value: '1' }, 'tab menu Close others sends close_others');
+assert.strictEqual(all['tab-menu-panel'].hidden, true, 'tab menu closes after action');
 
 window.setNavState({ can_back: false, can_forward: true });
-assert.strictEqual(body.querySelectorAll('[data-action]')[0].disabled, true, 'back disabled when can_back is false');
-assert.strictEqual(body.querySelectorAll('[data-action]')[1].disabled, false, 'forward enabled when can_forward is true');
+assert.strictEqual(body.querySelectorAll('[data-action="back"]')[0].disabled, true, 'back disabled when can_back is false');
+assert.strictEqual(body.querySelectorAll('[data-action="forward"]')[0].disabled, false, 'forward enabled when can_forward is true');
 
 // Shortcuts: Ctrl+Shift+T, Ctrl+H, Ctrl+1/Ctrl+9, Alt+Home, Ctrl+K.
 const msgCountBefore = messages.length;
@@ -405,14 +434,33 @@ assert.strictEqual(messages.at(-1).action, 'zoom.out', 'Ctrl+- sends zoom.out');
 key({ key: '0', ctrlKey: true });
 assert.strictEqual(messages.at(-1).action, 'zoom.reset', 'Ctrl+0 sends zoom.reset');
 
+window.setTabs([
+  { id: 1, url: 'https://example.com/', title: 'Example Domain', active: true, sleeping: false, loading: false },
+  { id: 2, url: 'https://rust-lang.org/', title: '', active: false, sleeping: false, loading: true }
+]);
 window.setAddress('https://example.com/', true);
 window.setBookmarked(false);
 all['address-bookmark'].dispatch('click');
-assert.strictEqual(messages.at(-1).action, 'bookmark.add', 'unbookmarked star sends bookmark.add');
+assert.ok(messages.slice(-2).some(m => m.action === 'bookmark.add'), 'unbookmarked star sends bookmark.add');
+assert.deepStrictEqual(messages.at(-1), { action: 'panel.set', value: 'compact' }, 'star click expands compact bookmark save bar');
+assert.strictEqual(all['bookmark-save-panel'].hidden, false, 'bookmark save bar opens on star click');
+assert.strictEqual(all['bookmark-save-title'].value, 'Example Domain', 'bookmark save bar pre-fills page title');
+all['bookmark-save-title'].value = 'My Example';
+all['bookmark-save-folder'].value = 'Reading';
+all['bookmark-save-done'].dispatch('click');
+assert.ok(messages.slice(-2).some(m => m.action === 'bookmark.edit'), 'Done sends bookmark.edit');
+assert.deepStrictEqual(JSON.parse(messages.findLast(m => m.action === 'bookmark.edit').value), {
+  url: 'https://example.com/',
+  title: 'My Example',
+  folder: 'Reading'
+}, 'bookmark.edit includes edited title and folder');
+assert.strictEqual(all['bookmark-save-panel'].hidden, true, 'Done closes bookmark save bar');
 window.setBookmarked(true);
 assert.strictEqual(all['address-bookmark'].getAttribute('aria-pressed'), 'true', 'bookmarked star pressed');
 all['address-bookmark'].dispatch('click');
-assert.strictEqual(messages.at(-1).action, 'bookmark.remove', 'bookmarked star sends bookmark.remove');
+assert.strictEqual(all['bookmark-save-panel'].hidden, false, 'clicking filled star opens edit bar');
+all['bookmark-save-remove'].dispatch('click');
+assert.ok(messages.slice(-2).some(m => m.action === 'bookmark.remove'), 'Remove button sends bookmark.remove');
 
 all['search-engine-select'].value = 'brave';
 all['search-engine-select'].dispatch('change');
@@ -426,11 +474,10 @@ assert.strictEqual(all['tab-items'].children[0].querySelector('.tab-label').text
 assert.strictEqual(all['tab-items'].children[1].querySelector('.tab-label').textContent, 'rust-lang.org', 'hostname fallback when title is empty');
 
 all['tab-items'].children[0].dispatch('contextmenu');
-assert.strictEqual(cmdPanel.hidden, false, 'contextmenu opens tab quick actions in command palette');
-cmdInput.value = 'Close other';
-cmdInput.dispatch('input');
-cmdInput.dispatch('keydown', { key: 'Enter' });
-assert.deepStrictEqual(messages.at(-1), { action: 'close_others', value: '1' }, 'tab quick action executes close_others for clicked tab');
+assert.strictEqual(all['tab-menu-panel'].hidden, false, 'contextmenu opens dedicated tab menu panel');
+assert.strictEqual(cmdPanel.hidden, true, 'contextmenu does not open command palette');
+all['tab-menu-close-others'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'close_others', value: '1' }, 'tab menu executes close_others for clicked tab');
 
 // Pulse Shield, Sounds, New-tab links, Downloads, and Bookmark Importer.
 window.setShield({ enabled: true, tab_blocked: 7, total_blocked: 21, rules: 130 });
@@ -451,12 +498,15 @@ assert.deepStrictEqual(messages.at(-1), { action: 'prefs.set_downloads', value: 
 
 window.setPreferences({
   preset: 'pulse-crimson',
+  layout: 'sidebar',
   writable: true,
   importers: [{ id: 'opera-gx', label: 'Opera GX' }]
 });
 assert.strictEqual(all['importer-row'].children.length, 1, 'importer row renders detected browser button');
 all['importer-row'].children[0].dispatch('click');
 assert.deepStrictEqual(messages.at(-1), { action: 'bookmarks.import', value: 'opera-gx' }, 'clicking import button sends bookmarks.import');
+all['import-html'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'bookmarks.import_html', value: '' }, 'clicking import-html sends bookmarks.import_html');
 
 // Find in page (Ctrl+F), Downloads (Ctrl+J), Private tab (Ctrl+Shift+N), Site Permissions, and Pinned/Private/Audible tabs.
 const panelIpcBeforeFind = messages.filter(m => m.action === 'panel.set').map(m => m.value).length;
@@ -507,14 +557,30 @@ window.setCustomizeTab('shield');
 
 window.setPreferences({
   preset: 'pulse-crimson',
-  layout: 'sidebar',
+  layout: 'top',
   writable: true
 });
-assert.strictEqual(body.dataset.layout, 'sidebar', 'sidebar layout applied to body dataset');
-assert.strictEqual(all['sidebar-toggle'].checked, true, 'sidebar toggle reflects sidebar mode');
+assert.strictEqual(body.dataset.layout, 'top', 'back to top layout for drawer tests');
+const drawerMsgsBefore = messages.length;
+all['history-button'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'drawer.set', value: 'history' }, 'Top mode history opens right drawer');
+assert.strictEqual(all['history-button'].getAttribute('aria-expanded'), 'true', 'history button aria-expanded true for drawer');
+all['downloads-button'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'drawer.set', value: 'downloads' }, 'Top mode downloads switches right drawer');
+assert.strictEqual(all['history-button'].getAttribute('aria-expanded'), 'false', 'history aria-expanded false after switch');
+assert.strictEqual(all['downloads-button'].getAttribute('aria-expanded'), 'true', 'downloads aria-expanded true');
+key({ key: 'Escape' });
+assert.deepStrictEqual(messages.at(-1), { action: 'drawer.set', value: '' }, 'Escape on chrome closes right drawer');
+assert.strictEqual(all['downloads-button'].getAttribute('aria-expanded'), 'false', 'downloads aria-expanded false after Escape');
+assert.ok(messages.length > drawerMsgsBefore, 'drawer IPC emitted');
+
+// Re-check sidebar toggle after switching back.
+all['sidebar-toggle'].checked = true;
+all['sidebar-toggle'].dispatch('change');
+assert.deepStrictEqual(messages.at(-1), { action: 'prefs.set_layout', value: 'sidebar' }, 'toggling sidebar sends prefs.set_layout');
 all['sidebar-toggle'].checked = false;
 all['sidebar-toggle'].dispatch('change');
-assert.deepStrictEqual(messages.at(-1), { action: 'prefs.set_layout', value: 'top' }, 'toggling sidebar sends prefs.set_layout');
+assert.deepStrictEqual(messages.at(-1), { action: 'prefs.set_layout', value: 'top' }, 'toggling sidebar back sends top');
 
 all['win-minimize'].dispatch('click');
 assert.deepStrictEqual(messages.at(-1), { action: 'window.minimize', value: '' }, 'minimize sends window.minimize');
@@ -533,10 +599,10 @@ key({ key: 'F4', ctrlKey: true });
 assert.deepStrictEqual(messages.at(-1), { action: 'close', value: '10' }, 'Ctrl+F4 closes active tab');
 
 all['downloads-button'].dispatch('click');
-assert.strictEqual(all['downloads-panel'].hidden, false, 'downloads button opens downloads panel');
+assert.deepStrictEqual(messages.at(-1), { action: 'drawer.set', value: 'downloads' }, 'downloads button opens right drawer in top mode');
 assert.strictEqual(all['downloads-button'].getAttribute('aria-expanded'), 'true', 'downloads aria-expanded true');
 key({ key: 'Escape' });
-assert.strictEqual(all['downloads-panel'].hidden, true, 'Escape closes downloads panel');
+assert.deepStrictEqual(messages.at(-1), { action: 'drawer.set', value: '' }, 'Escape closes downloads drawer');
 assert.strictEqual(document.activeElement, all['downloads-button'], 'Escape returns focus to downloads button');
 
 all['tracking-select'].value = 'strict';
@@ -571,5 +637,71 @@ assert.strictEqual(all['omnibox-panel'].hidden, false, 'typing in address bar op
 assert.ok(all['omnibox-list'].children.length >= 1, 'omnibox renders matching suggestion');
 all['address'].dispatch('keydown', { key: 'Escape' });
 assert.strictEqual(all['omnibox-panel'].hidden, true, 'Escape closes omnibox');
+
+// Drawer surface (/drawer) verification in an isolated VM context.
+{
+  const dBody = new El('body');
+  const dRoot = new El('html');
+  dRoot.style = { vars: {}, setProperty(k, v) { this.vars[k] = v; } };
+  const dAll = {};
+  for (const id of ids) {
+    const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id.startsWith('perm-')
+      ? 'input'
+      : id === 'address-form' ? 'form'
+      : id === 'sleep-select' || id === 'search-engine-select' || id === 'tracking-select' ? 'select'
+      : id.endsWith('-list') ? 'ul' : 'button';
+    dAll[id] = new El(tag, id);
+    dBody.append(dAll[id]);
+  }
+  const dMessages = [];
+  const dWin = {
+    location: { pathname: '/drawer' },
+    innerWidth: 360,
+    ipc: { postMessage: raw => dMessages.push(JSON.parse(raw)) },
+    setTimeout,
+    clearTimeout
+  };
+  const dDoc = {
+    activeElement: dBody,
+    body: dBody,
+    documentElement: dRoot,
+    getElementById: id => dAll[id] || null,
+    createElement: tag => new El(tag),
+    querySelectorAll: sel => dBody.querySelectorAll(sel),
+    addEventListener: (type, fn) => dBody.addEventListener(type, fn)
+  };
+  const dCtx = vm.createContext({ window: dWin, document: dDoc, console, setTimeout, clearTimeout });
+  vm.runInContext(src, dCtx);
+  assert.strictEqual(dBody.dataset.surface, 'drawer', 'drawer surface dataset set');
+  assert.deepStrictEqual(dMessages[0], { action: 'drawer.ready', value: '' }, 'drawer sends drawer.ready on boot');
+  dWin.setDrawerPanel('history', 380);
+  assert.strictEqual(dAll['history-panel'].hidden, false, 'drawer shows history panel');
+  assert.strictEqual(dAll['downloads-panel'].hidden, true, 'drawer hides downloads panel');
+  const dMsgsBeforeShortcuts = dMessages.length;
+  dBody.dispatch('keydown', { key: 'h', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'drawer.set', value: '' }, 'Ctrl+H inside history drawer closes drawer');
+  dWin.setDrawerPanel('history', 380);
+  dBody.dispatch('keydown', { key: 'j', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'drawer.set', value: 'downloads' }, 'Ctrl+J inside history drawer switches to downloads drawer');
+  dBody.dispatch('keydown', { key: 'k', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'chrome.toggle_panel', value: 'command' }, 'Ctrl+K inside drawer forwards to chrome');
+  assert.strictEqual(
+    dMessages.slice(dMsgsBeforeShortcuts).some(m => m.action === 'panel.set'),
+    false,
+    'drawer shortcuts must never send panel.set'
+  );
+  dBody.dispatch('keydown', { key: 'l', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'chrome.focus_address', value: '' }, 'Ctrl+L inside drawer focuses address bar');
+  dBody.dispatch('keydown', { key: 'w', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'tab.close_active', value: '' }, 'Ctrl+W inside drawer closes active tab');
+  dAll['drawer-resizer'].dispatch('keydown', { key: 'ArrowLeft' });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'drawer.resize_end', value: '404' }, 'ArrowLeft widens drawer by 24px');
+  dAll['drawer-resizer'].dispatch('dblclick');
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'drawer.resize_end', value: '360' }, 'dblclick resets drawer to 360px');
+  dWin.setDrawerPanel('bookmarks', 360);
+  assert.strictEqual(dAll['bookmarks-manager-panel'].hidden, false, 'drawer opens bookmarks manager panel');
+  dBody.dispatch('keydown', { key: 'Escape', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(dMessages.at(-1), { action: 'drawer.set', value: '' }, 'Escape on drawer closes it');
+}
 
 console.log('PASS: panel exclusivity, IPC transitions, ARIA, Escape and focus');

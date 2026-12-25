@@ -4,12 +4,12 @@
 //! Only imports validated `http`/`https` bookmarks without userinfo. Never
 //! reads cookies, passwords, or encrypted browser databases.
 
-use crate::bookmarks::{Bookmark, MAX_BOOKMARKS, validate_bookmark_url};
+use crate::bookmarks::{Bookmark, MAX_BOOKMARKS, sanitize_folder, validate_bookmark_url};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Maximum bookmark import file size (8 MiB).
 const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
@@ -66,21 +66,56 @@ impl BrowserSource {
         }
     }
 
-    /// Standard Windows profile path for this browser's JSON `Bookmarks` file.
-    pub fn default_bookmarks_path(self) -> Option<PathBuf> {
+    /// Candidate Windows profile paths for this browser's JSON `Bookmarks` file.
+    pub fn candidate_bookmarks_paths(self) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
         match self {
-            Self::OperaGx => std::env::var_os("APPDATA")
-                .map(|d| PathBuf::from(d).join(r"Opera Software\Opera GX Stable\Bookmarks")),
-            Self::Opera => std::env::var_os("APPDATA")
-                .map(|d| PathBuf::from(d).join(r"Opera Software\Opera Stable\Bookmarks")),
-            Self::Chrome => std::env::var_os("LOCALAPPDATA")
-                .map(|d| PathBuf::from(d).join(r"Google\Chrome\User Data\Default\Bookmarks")),
-            Self::Edge => std::env::var_os("LOCALAPPDATA")
-                .map(|d| PathBuf::from(d).join(r"Microsoft\Edge\User Data\Default\Bookmarks")),
-            Self::Brave => std::env::var_os("LOCALAPPDATA").map(|d| {
-                PathBuf::from(d).join(r"BraveSoftware\Brave-Browser\User Data\Default\Bookmarks")
-            }),
+            Self::OperaGx => {
+                if let Some(d) = std::env::var_os("APPDATA") {
+                    let base = PathBuf::from(d).join(r"Opera Software\Opera GX Stable");
+                    paths.push(base.join(r"Default\Bookmarks"));
+                    paths.push(base.join("Bookmarks"));
+                }
+            }
+            Self::Opera => {
+                if let Some(d) = std::env::var_os("APPDATA") {
+                    let base = PathBuf::from(d).join(r"Opera Software\Opera Stable");
+                    paths.push(base.join(r"Default\Bookmarks"));
+                    paths.push(base.join("Bookmarks"));
+                }
+            }
+            Self::Chrome => {
+                if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+                    paths.push(PathBuf::from(d).join(r"Google\Chrome\User Data\Default\Bookmarks"));
+                }
+            }
+            Self::Edge => {
+                if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+                    paths
+                        .push(PathBuf::from(d).join(r"Microsoft\Edge\User Data\Default\Bookmarks"));
+                }
+            }
+            Self::Brave => {
+                if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+                    paths.push(
+                        PathBuf::from(d)
+                            .join(r"BraveSoftware\Brave-Browser\User Data\Default\Bookmarks"),
+                    );
+                }
+            }
         }
+        paths
+    }
+
+    /// Standard Windows profile path for this browser's JSON `Bookmarks` file.
+    /// Returns the first existing candidate path, or the primary candidate.
+    pub fn default_bookmarks_path(self) -> Option<PathBuf> {
+        let candidates = self.candidate_bookmarks_paths();
+        candidates
+            .iter()
+            .find(|p| p.is_file())
+            .cloned()
+            .or_else(|| candidates.into_iter().next())
     }
 }
 
@@ -89,7 +124,12 @@ pub fn detect_installed_browsers() -> Vec<BrowserSource> {
     BrowserSource::all()
         .iter()
         .copied()
-        .filter(|source| source.default_bookmarks_path().is_some_and(|p| p.is_file()))
+        .filter(|source| {
+            source
+                .candidate_bookmarks_paths()
+                .into_iter()
+                .any(|p| p.is_file())
+        })
         .collect()
 }
 
@@ -110,21 +150,61 @@ pub fn import_from_browser(source: BrowserSource) -> Result<Vec<Bookmark>, Strin
     parse_chromium_bookmarks(&bytes)
 }
 
-/// Parses a Chromium `Bookmarks` JSON document, returning validated unique items.
+/// Reads and parses a Netscape `bookmarks.html` export (Firefox or any browser).
+pub fn import_from_html_file(path: &Path) -> Result<Vec<Bookmark>, String> {
+    let file = fs::File::open(path)
+        .map_err(|error| format!("Could not open HTML bookmarks file: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_IMPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read HTML bookmarks file: {error}"))?;
+    if bytes.len() as u64 > MAX_IMPORT_BYTES {
+        return Err("HTML bookmarks file is too large".to_string());
+    }
+    let html = String::from_utf8_lossy(&bytes);
+    Ok(parse_netscape_html_bookmarks(&html))
+}
+
+fn is_generic_root_folder_name(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "bookmarks bar"
+            | "bookmarks menu"
+            | "bookmarks toolbar"
+            | "other bookmarks"
+            | "mobile bookmarks"
+            | "speed dial"
+            | "barra de marcadores"
+            | "otros marcadores"
+            | "marcadores"
+    )
+}
+
+/// Parses a Chromium `Bookmarks` JSON document, returning validated unique items
+/// with nested folder names preserved.
 pub fn parse_chromium_bookmarks(bytes: &[u8]) -> Result<Vec<Bookmark>, String> {
     let root: Value = serde_json::from_slice(bytes)
         .map_err(|error| format!("Invalid bookmarks JSON: {error}"))?;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     if let Some(roots) = root.get("roots").and_then(Value::as_object) {
-        for folder in roots.values() {
-            collect_chromium_node(folder, &mut out, &mut seen);
+        for (root_key, folder) in roots {
+            if matches!(root_key.as_str(), "trash" | "synced_trash") {
+                continue;
+            }
+            collect_chromium_node(folder, 0, None, &mut out, &mut seen);
         }
     }
     Ok(out)
 }
 
-fn collect_chromium_node(node: &Value, out: &mut Vec<Bookmark>, seen: &mut HashSet<String>) {
+fn collect_chromium_node(
+    node: &Value,
+    depth: usize,
+    current_folder: Option<&str>,
+    out: &mut Vec<Bookmark>,
+    seen: &mut HashSet<String>,
+) {
     if out.len() >= MAX_BOOKMARKS {
         return;
     }
@@ -145,60 +225,110 @@ fn collect_chromium_node(node: &Value, out: &mut Vec<Bookmark>, seen: &mut HashS
             out.push(Bookmark {
                 url: safe_url,
                 title,
-                folder: None,
+                folder: current_folder.map(str::to_string),
             });
         }
         return;
     }
+    let next_folder_owned = if depth >= 1 {
+        node.get("name")
+            .and_then(Value::as_str)
+            .and_then(|name| {
+                if depth == 1 && is_generic_root_folder_name(name) {
+                    None
+                } else {
+                    sanitize_folder(Some(name))
+                }
+            })
+            .or_else(|| current_folder.map(str::to_string))
+    } else {
+        None
+    };
+    let next_folder = next_folder_owned.as_deref();
     if let Some(children) = node.get("children").and_then(Value::as_array) {
         for child in children {
-            collect_chromium_node(child, out, seen);
+            collect_chromium_node(child, depth + 1, next_folder, out, seen);
         }
     }
 }
 
-/// Parses a standard Netscape `bookmarks.html` export without external crates.
+/// Parses a standard Netscape `bookmarks.html` export without external crates,
+/// preserving `<H3>` folder names across nested `<DL>` blocks.
 pub fn parse_netscape_html_bookmarks(html: &str) -> Vec<Bookmark> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0usize;
+    let mut folder_stack: Vec<Option<String>> = Vec::new();
+    let mut pending_folder: Option<Option<String>> = None;
 
     while cursor < lower.len() && out.len() < MAX_BOOKMARKS {
-        let Some(rel_start) = lower[cursor..].find("<a ") else {
+        let Some(rel_lt) = lower[cursor..].find('<') else {
             break;
         };
-        let tag_start = cursor + rel_start;
+        let tag_start = cursor + rel_lt;
         let Some(rel_gt) = lower[tag_start..].find('>') else {
             break;
         };
         let tag_end = tag_start + rel_gt;
-        let attrs = &html[tag_start..tag_end];
-        let attrs_lower = &lower[tag_start..tag_end];
-        let title_start = tag_end + 1;
-        let Some(rel_close) = lower[title_start..].find("</a>") else {
-            break;
-        };
-        let title_end = title_start + rel_close;
-        cursor = title_end + 4;
+        let tag_lower = &lower[tag_start + 1..tag_end];
+        cursor = tag_end + 1;
 
-        if let Some(href_pos) = attrs_lower.find("href=\"") {
-            let value_start = href_pos + 6;
-            if let Some(value_rel_end) = attrs[value_start..].find('"') {
-                let raw_url = &attrs[value_start..value_start + value_rel_end];
-                if let Some(safe_url) = validate_bookmark_url(raw_url)
-                    && seen.insert(safe_url.clone())
-                {
-                    let title = html[title_start..title_end]
-                        .trim()
-                        .chars()
-                        .take(120)
-                        .collect::<String>();
-                    out.push(Bookmark {
-                        url: safe_url,
-                        title,
-                        folder: None,
-                    });
+        if tag_lower.starts_with("dl")
+            && (tag_lower.len() == 2 || tag_lower.as_bytes()[2].is_ascii_whitespace())
+        {
+            folder_stack.push(pending_folder.take().flatten());
+            continue;
+        }
+        if tag_lower.starts_with("/dl") {
+            let _ = folder_stack.pop();
+            pending_folder = None;
+            continue;
+        }
+        if tag_lower.starts_with("h3")
+            && (tag_lower.len() == 2 || tag_lower.as_bytes()[2].is_ascii_whitespace())
+        {
+            if let Some(rel_close) = lower[cursor..].find("</h3>") {
+                let raw_name = html[cursor..cursor + rel_close].trim();
+                cursor += rel_close + 5;
+                let parsed = if is_generic_root_folder_name(raw_name) {
+                    None
+                } else {
+                    sanitize_folder(Some(raw_name))
+                };
+                pending_folder = Some(parsed);
+            }
+            continue;
+        }
+        if tag_lower.starts_with("a ")
+            && let Some(rel_close) = lower[cursor..].find("</a>")
+        {
+            let attrs = &html[tag_start..tag_end];
+            let attrs_lower = &lower[tag_start..tag_end];
+            let title_start = cursor;
+            let title_end = cursor + rel_close;
+            cursor = title_end + 4;
+
+            if let Some(href_pos) = attrs_lower.find("href=\"") {
+                let value_start = href_pos + 6;
+                if let Some(value_rel_end) = attrs[value_start..].find('"') {
+                    let raw_url = &attrs[value_start..value_start + value_rel_end];
+                    if let Some(safe_url) = validate_bookmark_url(raw_url)
+                        && seen.insert(safe_url.clone())
+                    {
+                        let title = html[title_start..title_end]
+                            .trim()
+                            .chars()
+                            .take(120)
+                            .collect::<String>();
+                        let current_folder =
+                            folder_stack.iter().rev().find_map(|entry| entry.clone());
+                        out.push(Bookmark {
+                            url: safe_url,
+                            title,
+                            folder: current_folder,
+                        });
+                    }
                 }
             }
         }
@@ -223,6 +353,7 @@ mod tests {
                 { "type": "url", "name": "BadFile", "url": "file:///C:/Windows" },
                 {
                   "type": "folder",
+                  "name": "Godot",
                   "children": [
                     { "type": "url", "name": "Example", "url": "https://example.com" }
                   ]
@@ -234,21 +365,31 @@ mod tests {
         let list = parse_chromium_bookmarks(json).expect("valid chromium JSON");
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].title, "Rust");
+        assert_eq!(list[0].folder, None);
         assert_eq!(list[1].url, "https://example.com/");
+        assert_eq!(list[1].folder.as_deref(), Some("Godot"));
     }
 
     #[test]
     fn parses_netscape_html_bookmarks_safely() {
         let html = r#"
           <DL><p>
-            <DT><A HREF="https://example.com/">Example</A>
-            <DT><A HREF="javascript:void(0)">Skip</A>
-            <DT><a href="http://localhost:3000/app">Local App</a>
+            <DT><H3>Bookmarks Menu</H3>
+            <DL><p>
+              <DT><H3>Firefox Folder</H3>
+              <DL><p>
+                <DT><A HREF="https://example.com/">Example</A>
+                <DT><A HREF="javascript:void(0)">Skip</A>
+              </DL><p>
+              <DT><a href="http://localhost:3000/app">Local App</a>
+            </DL><p>
           </DL><p>
         "#;
         let list = parse_netscape_html_bookmarks(html);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].title, "Example");
+        assert_eq!(list[0].folder.as_deref(), Some("Firefox Folder"));
         assert_eq!(list[1].title, "Local App");
+        assert_eq!(list[1].folder, None);
     }
 }

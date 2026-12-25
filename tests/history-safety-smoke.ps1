@@ -15,6 +15,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $previousLocalAppData = $env:LOCALAPPDATA
 $browsers = @()
 $server = $null
+$cleanupRoots = @()
 
 function Wait-Until($check, [string]$message) {
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -194,6 +195,7 @@ try {
     $null = Wait-Until { try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:18816/' | Out-Null; $true } catch { $null } } 'history fixture server'
 
     $testRoot = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-history-safety-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot 'Pulse Browser') | Out-Null
     $executable = Join-Path $testRoot 'pulse-history-safety.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable
@@ -331,4 +333,11 @@ try {
         if (-not $browser.WaitForExit(10000)) { Stop-Process -Id $browser.Id -Force }
     }
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id }
+    foreach ($dir in $cleanupRoots) {
+        if (-not $dir) { continue }
+        for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $dir); $i++) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 400 }
+        }
+    }
 }

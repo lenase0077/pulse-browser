@@ -4,6 +4,8 @@
 mod accelerators;
 #[cfg(windows)]
 mod audio_webview;
+#[cfg(windows)]
+mod context_menu_webview;
 #[cfg(debug_assertions)]
 mod dev_ui;
 #[cfg(windows)]
@@ -38,8 +40,9 @@ use pulse_browser::bookmarks::{Bookmark, BookmarkError, Bookmarks, validate_book
 use pulse_browser::history::{History, HistoryError};
 use pulse_browser::import::{self, BrowserSource};
 use pulse_browser::preferences::{
-    ALLOWED_SLEEP_SECS, Density, LayoutMode, Preferences, PreferencesError, SearchEngine,
-    ThemePalette, ThemePreset, TrackingPrevention, validate_hex_color,
+    ALLOWED_SLEEP_SECS, Density, LayoutMode, MAX_DRAWER_WIDTH, MIN_DRAWER_WIDTH, Preferences,
+    PreferencesError, SearchEngine, ThemePalette, ThemePreset, TrackingPrevention,
+    validate_hex_color,
 };
 use pulse_browser::session::{self, Session, SessionError};
 use pulse_browser::shield::ShieldEngine;
@@ -73,7 +76,7 @@ use wry::{
 /// Height of the trusted chrome webview in top mode: tab strip (38px) + toolbar (48px).
 const TOOLBAR_HEIGHT: u32 = 86;
 /// Height of the always-visible Bookmarks Bar when pinned in top mode.
-const BOOKMARKS_BAR_HEIGHT: u32 = 38;
+const BOOKMARKS_BAR_HEIGHT: u32 = 34;
 /// Extra height of the compact Find-in-Page / Bookmarks bar. Native-owned.
 /// request closed/compact/open but never an arbitrary size.
 const COMPACT_PANEL_HEIGHT: u32 = 52;
@@ -100,11 +103,46 @@ enum PanelMode {
     Compact,
     Open,
 }
+
+/// Native-owned right-side slide-in drawer panel (Top layout mode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DrawerPanel {
+    None,
+    History,
+    Downloads,
+    Bookmarks,
+    Customize,
+}
+
+impl DrawerPanel {
+    fn parse_id(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "" => Some(Self::None),
+            "history" => Some(Self::History),
+            "downloads" => Some(Self::Downloads),
+            "bookmarks" => Some(Self::Bookmarks),
+            "customize" => Some(Self::Customize),
+            _ => None,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::History => "history",
+            Self::Downloads => "downloads",
+            Self::Bookmarks => "bookmarks",
+            Self::Customize => "customize",
+        }
+    }
+}
+
 /// Exact local start-page URL. Canonical `pulse-home://localhost/` is only the
 /// post-revert handler form; it is never persisted or accepted as a tab URL.
 const START_PAGE_URL: &str = "https://pulse-home.localhost/";
 const HOME: &str = START_PAGE_URL;
 const CHROME_URL: &str = "pulse://localhost/";
+const CHROME_DRAWER_URL: &str = "pulse://localhost/drawer";
 /// Upper bound for one IPC body. Chrome commands are tiny; anything larger is
 /// not a legitimate request.
 const MAX_IPC_BYTES: usize = 4096;
@@ -170,6 +208,14 @@ struct BookmarkEditCommand {
     folder: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct BookmarkAddCommand {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    folder: Option<String>,
+}
+
 #[derive(Clone, Serialize)]
 struct DownloadRecord {
     id: u64,
@@ -224,6 +270,7 @@ struct PreferencesState<'a> {
     https_first: bool,
     clear_cookies_on_exit: bool,
     show_bookmarks_bar: bool,
+    drawer_width: u32,
     importers: Vec<ImporterOption>,
     palette: ThemePalette,
     writable: bool,
@@ -278,8 +325,11 @@ enum BrowserEvent {
     ShieldBlocked {
         tab: TabId,
     },
-    /// Opt-in new-tab link request intercepted safely.
-    NewTabRequested(String),
+    /// Opt-in or user-gesture new-tab link request intercepted safely.
+    NewTabRequested {
+        url: String,
+        background: bool,
+    },
     /// Popup blocked while new-tab links are disabled.
     PopupBlocked,
     /// Download blocked while downloads are disabled.
@@ -319,7 +369,10 @@ enum BrowserEvent {
         kind: SitePermission,
     },
     /// Background Shield filter list update completed.
-    ShieldListsUpdated(Result<usize, String>),
+    ShieldListsUpdated {
+        result: Result<usize, String>,
+        silent: bool,
+    },
     /// Non-destructive WebView2 tab suspension completed.
     #[cfg(windows)]
     TabSuspended {
@@ -329,6 +382,8 @@ enum BrowserEvent {
     /// Profile cookie/site-data cleanup completed.
     #[cfg(windows)]
     BrowsingDataCleared(Result<(), String>),
+    /// Native file picker returned an optional `bookmarks.html` path.
+    HtmlBookmarkImportPicked(Option<PathBuf>),
     /// Real PNG favicon fetched for a tab as a `data:image/png;base64,...` URI.
     #[cfg(windows)]
     FaviconChanged {
@@ -358,6 +413,12 @@ struct App {
     proxy: EventLoopProxy<BrowserEvent>,
     window: Option<Window>,
     chrome: Option<WebView>,
+    /// Lazy right-side slide-in drawer webview (`pulse://localhost/drawer`).
+    drawer: Option<WebView>,
+    drawer_ready: bool,
+    drawer_panel: DrawerPanel,
+    pending_customize_tab: Option<&'static str>,
+    drawer_width: u32,
     /// Tab model. The active tab is tracked by [`TabId`], never by index.
     tabs: Tabs,
     /// One independent webview (and therefore one independent history stack)
@@ -383,6 +444,9 @@ struct App {
     /// HTML5 fullscreen event subscriptions by `TabId`.
     #[cfg(windows)]
     fullscreen_subscriptions: HashMap<TabId, fullscreen_webview::FullscreenSubscription>,
+    /// Page link context-menu subscriptions by `TabId`.
+    #[cfg(windows)]
+    context_menu_subscriptions: HashMap<TabId, context_menu_webview::ContextMenuSubscription>,
     /// Shared native Brave `adblock-rust` filter engine.
     shield_engine: Arc<RwLock<ShieldEngine>>,
     /// Base `%LOCALAPPDATA%\Pulse Browser` directory (for `shield.dat` snapshot cache).
@@ -406,6 +470,7 @@ struct App {
     next_download_id: Arc<AtomicU64>,
     /// Shared lock-free enable flags read from WebView2 callbacks.
     shield_enabled_flag: Arc<AtomicBool>,
+    shield_updating: Arc<AtomicBool>,
     allow_new_tab_links_flag: Arc<AtomicBool>,
     allow_downloads_flag: Arc<AtomicBool>,
     /// Per-tab and session-total blocked request counts.
@@ -432,6 +497,8 @@ struct App {
     /// history recording is rejected for these tabs until the tab is closed.
     history_safety_disabled: HashSet<TabId>,
     session_path: Option<PathBuf>,
+    session_tx: Option<std::sync::mpsc::Sender<(PathBuf, Session)>>,
+    session_worker: Option<thread::JoinHandle<()>>,
     web_context: WebContext,
     permissions_ready: bool,
     permission_completion: Arc<AtomicBool>,
@@ -543,12 +610,34 @@ fn chrome_bounds(
     }
 }
 
+/// Logical width of the right-side drawer in Top layout mode, clamped to
+/// `[MIN_DRAWER_WIDTH, MAX_DRAWER_WIDTH]` while preserving `MIN_PAGE_WIDTH`
+/// whenever the window has room.
+fn effective_drawer_width(
+    window_width: u32,
+    layout: LayoutMode,
+    drawer_panel: DrawerPanel,
+    requested_width: u32,
+) -> u32 {
+    if layout != LayoutMode::Top || drawer_panel == DrawerPanel::None {
+        return 0;
+    }
+    let clamped = requested_width.clamp(MIN_DRAWER_WIDTH, MAX_DRAWER_WIDTH);
+    let max_allowed = window_width.saturating_sub(MIN_PAGE_WIDTH);
+    if max_allowed >= MIN_DRAWER_WIDTH {
+        clamped.min(max_allowed)
+    } else {
+        clamped.min((window_width / 2).max(1)).max(1)
+    }
+}
+
 fn page_bounds(
     width: u32,
     height: u32,
     layout: LayoutMode,
     show_bookmarks_bar: bool,
     panel_mode: PanelMode,
+    drawer_w: u32,
 ) -> Rect {
     match layout {
         LayoutMode::Top => {
@@ -556,7 +645,7 @@ fn page_bounds(
             Rect {
                 position: LogicalPosition::new(0, y).into(),
                 size: LogicalSize::new(
-                    width.max(1),
+                    width.saturating_sub(drawer_w).max(1),
                     page_height(height, show_bookmarks_bar, panel_mode),
                 )
                 .into(),
@@ -569,6 +658,22 @@ fn page_bounds(
                 size: LogicalSize::new(width.saturating_sub(x).max(1), height.max(1)).into(),
             }
         }
+    }
+}
+
+fn drawer_bounds(
+    width: u32,
+    height: u32,
+    show_bookmarks_bar: bool,
+    panel_mode: PanelMode,
+    drawer_w: u32,
+) -> Rect {
+    let y = chrome_height(height, show_bookmarks_bar, panel_mode);
+    let w = drawer_w.max(1).min(width.max(1));
+    let x = width.saturating_sub(w);
+    Rect {
+        position: LogicalPosition::new(x, y).into(),
+        size: LogicalSize::new(w, page_height(height, show_bookmarks_bar, panel_mode)).into(),
     }
 }
 
@@ -618,7 +723,7 @@ fn is_chrome_url(value: &str) -> bool {
         return false;
     };
     is_chrome_origin(value)
-        && matches!(url.path(), "/" | "/index.html")
+        && matches!(url.path(), "/" | "/index.html" | "/drawer")
         && url.query().is_none()
         && url.fragment().is_none()
 }
@@ -814,6 +919,56 @@ fn pop_closed_tab(stack: &mut Vec<String>) -> Option<String> {
 fn sanitize_tab_title(raw: &str) -> String {
     let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     collapsed.chars().take(120).collect()
+}
+
+/// Decides whether a `NewWindowRequested` callback should open a Pulse tab
+/// (`Some(background)`) or be blocked as a popup (`None`).
+fn classify_new_window_request(
+    allow_new_tab_links: bool,
+    ctrl_down: bool,
+    shift_down: bool,
+    mbutton_pressed: bool,
+    lbutton_down: bool,
+) -> Option<bool> {
+    if ctrl_down || (mbutton_pressed && !lbutton_down) {
+        return Some(!shift_down);
+    }
+    if allow_new_tab_links {
+        return Some(false);
+    }
+    None
+}
+
+#[cfg(windows)]
+fn poll_new_window_gesture() -> (bool, bool, bool, bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_SHIFT,
+    };
+    let (ctrl, shift, mbtn, lbtn) = unsafe {
+        (
+            GetAsyncKeyState(VK_CONTROL.0 as i32) as u16,
+            GetAsyncKeyState(VK_SHIFT.0 as i32) as u16,
+            GetAsyncKeyState(VK_MBUTTON.0 as i32) as u16,
+            GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16,
+        )
+    };
+    (
+        (ctrl & 0x8000) != 0,
+        (shift & 0x8000) != 0,
+        (mbtn & 0x8001) != 0,
+        (lbtn & 0x8000) != 0,
+    )
+}
+
+#[cfg(windows)]
+fn clear_middle_button_latch() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MBUTTON};
+    let _ = unsafe { GetAsyncKeyState(VK_MBUTTON.0 as i32) };
+}
+
+fn is_temp_test_data_dir(path: &Path) -> bool {
+    let lower = path.to_string_lossy().to_ascii_lowercase();
+    lower.contains("\\temp\\") || lower.contains("/temp/")
 }
 
 fn clamp_zoom(current: f64, delta: f64) -> f64 {
@@ -1024,7 +1179,12 @@ impl App {
         let favicon_proxy = proxy.clone();
         #[cfg(windows)]
         let fullscreen_proxy = proxy.clone();
+        #[cfg(windows)]
+        let context_menu_proxy = proxy.clone();
         let allow_new_tab_links = Arc::clone(&self.allow_new_tab_links_flag);
+        let shield_enabled_for_popup = Arc::clone(&self.shield_enabled_flag);
+        let shield_engine_for_popup = Arc::clone(&self.shield_engine);
+        let shield_popup_proxy = proxy.clone();
         let allow_downloads = Arc::clone(&self.allow_downloads_flag);
         let downloads_fallback = self.downloads_fallback_dir.clone();
         let next_dl_id = Arc::clone(&self.next_download_id);
@@ -1034,11 +1194,14 @@ impl App {
         let tab_url_cell = Arc::new(RwLock::new(url.to_string()));
         let tab_url_for_perm = Arc::clone(&tab_url_cell);
         let tab_url_for_nav = Arc::clone(&tab_url_cell);
+        let tab_url_for_popup = Arc::clone(&tab_url_cell);
         let site_perms_for_handler = Arc::clone(&self.site_permissions);
         // Build on a blank page: never start remote navigation before both
         // WebView2 observers are installed.
         let layout = self.current_layout();
         let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let drawer_w =
+            effective_drawer_width(size.width, layout, self.drawer_panel, self.drawer_width);
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_incognito(is_private)
             .with_devtools(true)
@@ -1049,6 +1212,7 @@ impl App {
                 layout,
                 show_bookmarks_bar,
                 self.panel_mode,
+                drawer_w,
             ))
             .with_visible(visible)
             // Downloads stay fail-closed (false) unless user opts in via Customize.
@@ -1120,10 +1284,43 @@ impl App {
                     PermissionResponse::Deny
                 }
             })
-            // Popups never open unmanaged windows; opt-in converts safe URLs to tabs.
+            // Popups never open unmanaged windows. Explicit user gestures
+            // (middle-click, Ctrl+Click) and opt-in non-ad new-tab links open
+            // safe URLs in Pulse tabs; scripted/ad popups stay blocked.
             .with_new_window_req_handler(move |url, _features| {
-                if allow_new_tab_links.load(Ordering::Relaxed) && is_allowed_page_url(&url) {
-                    let _ = new_win_proxy.send_event(BrowserEvent::NewTabRequested(url));
+                #[cfg(windows)]
+                let (ctrl, shift, mbtn, lbtn) = poll_new_window_gesture();
+                #[cfg(not(windows))]
+                let (ctrl, shift, mbtn, lbtn) = (false, false, false, false);
+                let is_explicit_gesture = ctrl || (mbtn && !lbtn);
+                let decision = classify_new_window_request(
+                    allow_new_tab_links.load(Ordering::Relaxed),
+                    ctrl,
+                    shift,
+                    mbtn,
+                    lbtn,
+                );
+                if let Some(background) = decision
+                    && is_allowed_page_url(&url)
+                {
+                    let source_url = tab_url_for_popup
+                        .read()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    let blocked_as_ad_popup = !is_explicit_gesture
+                        && shield_enabled_for_popup.load(Ordering::Relaxed)
+                        && shield_engine_for_popup
+                            .read()
+                            .is_ok_and(|e| e.check_network(&url, &source_url, "popup"));
+                    if blocked_as_ad_popup {
+                        #[cfg(windows)]
+                        let _ =
+                            shield_popup_proxy.send_event(BrowserEvent::ShieldBlocked { tab: id });
+                        let _ = new_win_proxy.send_event(BrowserEvent::PopupBlocked);
+                    } else {
+                        let _ = new_win_proxy
+                            .send_event(BrowserEvent::NewTabRequested { url, background });
+                    }
                 } else {
                     let _ = new_win_proxy.send_event(BrowserEvent::PopupBlocked);
                 }
@@ -1278,8 +1475,24 @@ impl App {
             }
         };
 
+        #[cfg(windows)]
+        let context_menu_sub = match context_menu_webview::attach(&page, move |url, background| {
+            if is_allowed_page_url(&url) {
+                let _ = context_menu_proxy
+                    .send_event(BrowserEvent::NewTabRequested { url, background });
+            }
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach link context menu: {error}");
+                None
+            }
+        };
+
         if let Err(error) = page.load_url(url) {
             // Unregister before dropping `page`; no partial subscription/tab.
+            #[cfg(windows)]
+            drop(context_menu_sub);
             #[cfg(windows)]
             drop(fullscreen_sub);
             #[cfg(windows)]
@@ -1306,6 +1519,10 @@ impl App {
         }
 
         self.tab_current_urls.insert(id, tab_url_cell);
+        #[cfg(windows)]
+        if let Some(sub) = context_menu_sub {
+            self.context_menu_subscriptions.insert(id, sub);
+        }
         #[cfg(windows)]
         if let Some(sub) = fullscreen_sub {
             self.fullscreen_subscriptions.insert(id, sub);
@@ -1350,6 +1567,108 @@ impl App {
         self.preferences.read().is_ok_and(|p| p.show_bookmarks_bar)
     }
 
+    fn spawn_shield_list_update(&mut self, silent: bool, delay: Duration) {
+        if self
+            .shield_updating
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            if !silent {
+                self.set_status("Shield list update already in progress");
+            }
+            return;
+        }
+        let data_dir = self.data_directory.clone();
+        let filters_path = self.filters_path.clone();
+        let engine_ref = Arc::clone(&self.shield_engine);
+        let updating_flag = Arc::clone(&self.shield_updating);
+        let proxy = self.proxy.clone();
+        if !silent {
+            self.set_status("Updating uBlock Origin + EasyList rules...");
+        }
+        thread::spawn(move || {
+            if !delay.is_zero() {
+                thread::sleep(delay);
+            }
+            let tmp_dir = data_dir.join("shield-tmp");
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+            let _ = std::fs::create_dir_all(&tmp_dir);
+
+            let urls_ps = pulse_browser::shield::OFFICIAL_UBLOCK_LISTS
+                .iter()
+                .map(|(_name, url)| format!("'{url}'"))
+                .collect::<Vec<_>>()
+                .join(",");
+            let tmp_dir_escaped = tmp_dir.to_string_lossy().replace('\'', "''");
+            let ps_script = format!(
+                "Add-Type -AssemblyName System.Net.Http; \
+                 $dir = '{tmp_dir_escaped}'; \
+                 $urls = @({urls_ps}); \
+                 $client = [System.Net.Http.HttpClient]::new(); \
+                 $client.Timeout = [TimeSpan]::FromSeconds(15); \
+                 $null = $client.DefaultRequestHeaders.TryAddWithoutValidation('User-Agent', 'PulseBrowser/0.1'); \
+                 $tasks = @(); \
+                 foreach ($u in $urls) {{ $tasks += $client.GetByteArrayAsync($u) }} \
+                 try {{ [System.Threading.Tasks.Task]::WhenAll([System.Threading.Tasks.Task[]]$tasks).Wait(25000) | Out-Null }} catch {{}} \
+                 for ($i = 0; $i -lt $tasks.Count; $i++) {{ \
+                   if ($tasks[$i].Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) {{ \
+                     $bytes = $tasks[$i].Result; \
+                     if ($bytes -and $bytes.Length -gt 0 -and $bytes.Length -le 33554432) {{ \
+                       [System.IO.File]::WriteAllBytes((Join-Path $dir \"$i.txt\"), $bytes) \
+                     }} \
+                   }} \
+                 }} \
+                 $client.Dispose()"
+            );
+
+            let mut cmd = std::process::Command::new("powershell");
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &ps_script,
+            ]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            let _ = cmd.output();
+
+            let mut downloaded: Vec<String> = Vec::new();
+            for i in 0..pulse_browser::shield::OFFICIAL_UBLOCK_LISTS.len() {
+                let p = tmp_dir.join(format!("{i}.txt"));
+                if let Ok(bytes) = std::fs::read(&p)
+                    && !bytes.is_empty()
+                    && (bytes.len() as u64) <= pulse_browser::shield::MAX_CUSTOM_FILTERS_BYTES
+                    && let Ok(text) = String::from_utf8(bytes)
+                {
+                    downloaded.push(text);
+                }
+            }
+            let _ = std::fs::remove_dir_all(&tmp_dir);
+
+            let result = if downloaded.is_empty() {
+                Err("Could not download filter lists".to_string())
+            } else {
+                ShieldEngine::compile_and_save_lists(&data_dir, &downloaded, &filters_path).map(
+                    |next_engine| {
+                        let count = next_engine.rule_count();
+                        if let Ok(mut guard) = engine_ref.write() {
+                            *guard = next_engine;
+                        }
+                        count
+                    },
+                )
+            };
+            updating_flag.store(false, Ordering::Release);
+            let _ = proxy.send_event(BrowserEvent::ShieldListsUpdated { result, silent });
+        });
+    }
+
     fn set_fullscreen(&mut self, fullscreen: bool) {
         if self.is_fullscreen == fullscreen {
             return;
@@ -1365,9 +1684,120 @@ impl App {
         self.relayout();
     }
 
-    /// Recomputes native bounds for the chrome webview and *every* page
-    /// webview (active or hidden) so none is clipped or overlaps when the
-    /// panel mode/layout/fullscreen changes or the window resizes.
+    fn eval_chrome_and_drawer(&self, script: &str) {
+        if let Some(chrome) = &self.chrome {
+            let _ = chrome.evaluate_script(script);
+        }
+        if self.drawer_ready
+            && let Some(drawer) = &self.drawer
+        {
+            let _ = drawer.evaluate_script(script);
+        }
+    }
+
+    fn ensure_drawer(&mut self) -> Result<(), String> {
+        if self.drawer.is_some() {
+            return Ok(());
+        }
+        let window = self
+            .window
+            .as_ref()
+            .ok_or_else(|| "window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let dw = effective_drawer_width(
+            size.width,
+            layout,
+            if self.drawer_panel == DrawerPanel::None {
+                DrawerPanel::History
+            } else {
+                self.drawer_panel
+            },
+            self.drawer_width,
+        );
+        let proxy = self.proxy.clone();
+        #[cfg(debug_assertions)]
+        let dev_ui = self.dev_ui.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("pulse".into(), move |_id, _request| {
+                #[cfg(debug_assertions)]
+                let body = if let Some(ref paths) = dev_ui {
+                    dev_ui::read_asset_bytes(&paths.chrome, include_bytes!("chrome.html"))
+                } else {
+                    include_bytes!("chrome.html").to_vec()
+                };
+                #[cfg(not(debug_assertions))]
+                let body = include_bytes!("chrome.html").to_vec();
+                Response::builder()
+                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(HeaderName::from_static("cache-control"), "no-store")
+                    .body(body.into())
+                    .expect("static response is valid")
+            })
+            .with_url(CHROME_DRAWER_URL)
+            .with_bounds(drawer_bounds(
+                size.width,
+                size.height,
+                show_bookmarks_bar,
+                self.panel_mode,
+                dw,
+            ))
+            .with_visible(false)
+            .with_download_started_handler(|_url, _path| false)
+            .with_permission_handler(|_kind| PermissionResponse::Deny)
+            .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+            .with_ipc_handler(move |request| {
+                if !is_chrome_origin(&request.uri().to_string()) {
+                    return;
+                }
+                if request.body().len() > MAX_IPC_BYTES {
+                    return;
+                }
+                let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+            })
+            .with_navigation_handler(|url| is_chrome_url(&url));
+        #[cfg(windows)]
+        let builder = builder.with_browser_accelerator_keys(false);
+        let drawer = builder
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+        self.drawer = Some(drawer);
+        Ok(())
+    }
+
+    fn push_drawer_state(&mut self) {
+        if !self.drawer_ready {
+            return;
+        }
+        self.push_preferences();
+        self.push_performance();
+        self.push_history();
+        self.push_downloads();
+        self.push_bookmarks();
+        self.push_shield();
+        self.push_site_permissions();
+        let pending_tab = self.pending_customize_tab.take();
+        if let Some(drawer) = &self.drawer {
+            let Ok(id_json) = serde_json::to_string(self.drawer_panel.id()) else {
+                return;
+            };
+            let mut script = format!("window.setDrawerPanel?.({id_json}, {})", self.drawer_width);
+            if let Some(tab) = pending_tab
+                && let Ok(tab_json) = serde_json::to_string(tab)
+            {
+                script.push_str(&format!("; window.setCustomizeTab?.({tab_json})"));
+            }
+            let _ = drawer.evaluate_script(&script);
+            if self.drawer_panel != DrawerPanel::None {
+                let _ = drawer.focus();
+            }
+        }
+    }
+
+    /// Recomputes native bounds for the chrome webview, optional right drawer,
+    /// and *every* page webview (active or hidden) so none is clipped or
+    /// overlaps when the panel/drawer/layout/fullscreen changes or resizes.
     fn relayout(&self) {
         let Some(window) = &self.window else {
             return;
@@ -1377,6 +1807,9 @@ impl App {
         if self.is_fullscreen {
             if let Some(chrome) = &self.chrome {
                 let _ = chrome.set_visible(false);
+            }
+            if let Some(drawer) = &self.drawer {
+                let _ = drawer.set_visible(false);
             }
             let full = Rect {
                 position: LogicalPosition::new(0, 0).into(),
@@ -1389,6 +1822,7 @@ impl App {
         }
         let layout = self.current_layout();
         let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let dw = effective_drawer_width(width, layout, self.drawer_panel, self.drawer_width);
         if let Some(chrome) = &self.chrome {
             let _ = chrome.set_visible(true);
             let _ = chrome.set_bounds(chrome_bounds(
@@ -1399,9 +1833,30 @@ impl App {
                 self.panel_mode,
             ));
         }
-        let page = page_bounds(width, height, layout, show_bookmarks_bar, self.panel_mode);
+        let page = page_bounds(
+            width,
+            height,
+            layout,
+            show_bookmarks_bar,
+            self.panel_mode,
+            dw,
+        );
         for page_view in self.pages.values() {
             let _ = page_view.set_bounds(page);
+        }
+        if let Some(drawer) = &self.drawer {
+            if dw > 0 {
+                let _ = drawer.set_bounds(drawer_bounds(
+                    width,
+                    height,
+                    show_bookmarks_bar,
+                    self.panel_mode,
+                    dw,
+                ));
+                let _ = drawer.set_visible(true);
+            } else {
+                let _ = drawer.set_visible(false);
+            }
         }
     }
 
@@ -1415,8 +1870,10 @@ impl App {
     }
 
     /// Adds the active page URL. Clones the store, validates, saves the clone,
-    /// and only commits in-memory state after a successful `save`.
-    fn add_bookmark(&mut self) {
+    /// and only commits in-memory state after a successful `save`. Uses the
+    /// caller-supplied title (if any), else the active page's `<title>`, else
+    /// the hostname fallback.
+    fn add_bookmark(&mut self, value: &str) {
         if !self.bookmarks_writable {
             self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
             return;
@@ -1434,7 +1891,29 @@ impl App {
             self.set_bookmarks_status("Cannot bookmark this page");
             return;
         }
-        let title = bookmark_title(&normalized, "");
+        let raw = value.trim();
+        let (custom_title, custom_folder) = if raw.starts_with('{') {
+            match serde_json::from_str::<BookmarkAddCommand>(raw) {
+                Ok(cmd) => (cmd.title, cmd.folder),
+                Err(_) => {
+                    self.set_bookmarks_status("Invalid bookmark details");
+                    return;
+                }
+            }
+        } else {
+            (raw.to_string(), None)
+        };
+        let page_title = self
+            .tab_titles
+            .get(&self.tabs.active_id())
+            .map(String::as_str)
+            .unwrap_or("");
+        let candidate_title = if !custom_title.trim().is_empty() {
+            custom_title.trim()
+        } else {
+            page_title
+        };
+        let title = bookmark_title(&normalized, candidate_title);
         let mut next = self.bookmarks.clone();
         match next.try_add(&normalized, &title) {
             Ok(true) => {}
@@ -1446,6 +1925,11 @@ impl App {
                 self.set_bookmarks_status(&format!("Cannot add bookmark: {error}"));
                 return;
             }
+        }
+        if let Some(folder) = custom_folder.as_deref().map(str::trim)
+            && !folder.is_empty()
+        {
+            let _ = next.try_update_details(&normalized, &title, Some(folder));
         }
         if let Err(error) = next.save(&self.bookmarks_path) {
             eprintln!("Could not save bookmark: {error}");
@@ -1561,9 +2045,9 @@ impl App {
     }
 
     fn push_preferences(&self) {
-        let Some(chrome) = &self.chrome else {
+        if self.chrome.is_none() {
             return;
-        };
+        }
         let Ok(prefs) = self.preferences.read() else {
             return;
         };
@@ -1588,6 +2072,7 @@ impl App {
             https_first: prefs.https_first,
             clear_cookies_on_exit: prefs.clear_cookies_on_exit,
             show_bookmarks_bar: prefs.show_bookmarks_bar,
+            drawer_width: prefs.drawer_width,
             importers: self.detected_importers.clone(),
             palette: prefs.palette(),
             writable: self.preferences_writable,
@@ -1596,11 +2081,11 @@ impl App {
         let Ok(json) = serde_json::to_string(&state) else {
             return;
         };
-        let _ = chrome.evaluate_script(&format!("window.setPreferences?.({json})"));
+        self.eval_chrome_and_drawer(&format!("window.setPreferences?.({json})"));
     }
 
     fn push_performance(&self) {
-        let Some(chrome) = &self.chrome else {
+        let Some(_chrome) = &self.chrome else {
             return;
         };
         let total_tabs = self.tabs.len();
@@ -1615,7 +2100,7 @@ impl App {
         let Ok(json) = serde_json::to_string(&state) else {
             return;
         };
-        let _ = chrome.evaluate_script(&format!("window.setPerformance?.({json})"));
+        self.eval_chrome_and_drawer(&format!("window.setPerformance?.({json})"));
     }
 
     fn reload_start_pages(&self) {
@@ -1736,7 +2221,7 @@ impl App {
             .map(String::as_str)
             .unwrap_or("");
         if active_url == START_PAGE_URL || page_title.is_empty() {
-            window.set_title("Pulse Browser — Preview");
+            window.set_title("Pulse Browser");
         } else {
             window.set_title(&format!("{page_title} — Pulse Browser"));
         }
@@ -1780,9 +2265,9 @@ impl App {
     }
 
     fn push_shield(&self) {
-        let Some(chrome) = &self.chrome else {
+        if self.chrome.is_none() {
             return;
-        };
+        }
         let state = ShieldState {
             enabled: self.shield_enabled_flag.load(Ordering::Relaxed),
             tab_blocked: self
@@ -1800,13 +2285,13 @@ impl App {
         let Ok(json) = serde_json::to_string(&state) else {
             return;
         };
-        let _ = chrome.evaluate_script(&format!("window.setShield?.({json})"));
+        self.eval_chrome_and_drawer(&format!("window.setShield?.({json})"));
     }
 
     fn push_site_permissions(&self) {
-        let Some(chrome) = &self.chrome else {
+        if self.chrome.is_none() {
             return;
-        };
+        }
         let origin = normalize_origin(self.tabs.active_url()).unwrap_or_default();
         let grants = if origin.is_empty() {
             Vec::new()
@@ -1825,17 +2310,17 @@ impl App {
         let Ok(json) = serde_json::to_string(&state) else {
             return;
         };
-        let _ = chrome.evaluate_script(&format!("window.setSitePermissions?.({json})"));
+        self.eval_chrome_and_drawer(&format!("window.setSitePermissions?.({json})"));
     }
 
     fn push_downloads(&self) {
-        let Some(chrome) = &self.chrome else {
+        if self.chrome.is_none() {
             return;
-        };
+        }
         let Ok(json) = serde_json::to_string(&self.downloads) else {
             return;
         };
-        let _ = chrome.evaluate_script(&format!("window.setDownloads?.({json})"));
+        self.eval_chrome_and_drawer(&format!("window.setDownloads?.({json})"));
     }
 
     fn push_find_counts(&self, active: i32, total: i32) {
@@ -1940,9 +2425,6 @@ impl App {
     /// `window.setBookmarks` renders with safe DOM; `setBookmarked` reflects
     /// whether the active page URL is already bookmarked.
     fn push_bookmarks(&self) {
-        let Some(chrome) = &self.chrome else {
-            return;
-        };
         let views: Vec<BookmarkView<'_>> = self
             .bookmarks
             .iter()
@@ -1968,16 +2450,78 @@ impl App {
             self.set_status("Bookmarks could not be rendered");
             return;
         };
-        // Safe text DOM in chrome. `?`. bookmark rendering is best-effort.
+        // Safe text DOM in chrome and drawer. `?`. bookmark rendering is best-effort.
         let bookmarked = self.bookmarks.contains_url(self.tabs.active_url());
         let error = serde_json::to_string(self.bookmarks_error.as_deref().unwrap_or(""))
             .unwrap_or_else(|_| "\"Bookmarks error\"".to_string());
-        if let Err(render_error) = chrome.evaluate_script(&format!(
+        self.eval_chrome_and_drawer(&format!(
             "window.setBookmarks?.({json}); window.setBookmarked?.({bookmarked}); window.setBookmarksWritable?.({}); window.setBookmarksError?.({error});",
             self.bookmarks_writable
-        )) {
-            eprintln!("Could not update bookmarks UI: {render_error}");
-            self.set_status("Bookmarks could not be updated");
+        ));
+    }
+
+    fn commit_imported_bookmarks(&mut self, imported: Vec<Bookmark>, label: &str) {
+        if !self.bookmarks_writable {
+            self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+            return;
+        }
+        let mut next = self.bookmarks.clone();
+        let mut added = 0usize;
+        let mut organized = 0usize;
+        for bm in imported {
+            match next.try_add(&bm.url, &bm.title) {
+                Ok(true) => {
+                    added += 1;
+                    if let Some(folder) = bm.folder.as_deref() {
+                        let _ = next.try_update_details(&bm.url, &bm.title, Some(folder));
+                    }
+                }
+                Ok(false) => {
+                    if let Some(folder) = bm.folder.as_deref() {
+                        let existing_needs_folder = next
+                            .bookmarks
+                            .iter()
+                            .find(|e| e.url == bm.url)
+                            .filter(|e| e.folder.is_none())
+                            .map(|e| e.title.clone());
+                        if let Some(existing_title) = existing_needs_folder
+                            && matches!(
+                                next.try_update_details(&bm.url, &existing_title, Some(folder)),
+                                Ok(true)
+                            )
+                        {
+                            organized += 1;
+                        }
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+        if added == 0 && organized == 0 {
+            self.set_bookmarks_status(&format!("No new bookmarks to import from {label}"));
+            return;
+        }
+        if let Err(error) = next.save(&self.bookmarks_path) {
+            self.set_bookmarks_status(&format!("Import failed: {error}"));
+            return;
+        }
+        self.bookmarks = next;
+        self.bookmarks_error = None;
+        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
+            *dial = self.bookmarks.bookmarks.clone();
+        }
+        self.push_bookmarks();
+        self.reload_start_pages();
+        if added > 0 && organized > 0 {
+            self.set_bookmarks_status(&format!(
+                "Imported {added} & organized {organized} bookmark(s) from {label}"
+            ));
+        } else if added > 0 {
+            self.set_bookmarks_status(&format!("Imported {added} bookmark(s) from {label}"));
+        } else {
+            self.set_bookmarks_status(&format!(
+                "Organized {organized} bookmark(s) into folders from {label}"
+            ));
         }
     }
 
@@ -1989,9 +2533,9 @@ impl App {
 
     /// Safe DOM in chrome. `window.setHistory(array)`. No innerHTML.
     fn push_history(&self) {
-        let Some(chrome) = &self.chrome else {
+        if self.chrome.is_none() {
             return;
-        };
+        }
         let entries = self.history.iter().collect::<Vec<_>>();
         let Ok(json) = serde_json::to_string(&entries) else {
             self.set_status("History could not be rendered");
@@ -2000,7 +2544,7 @@ impl App {
         let error = serde_json::to_string(self.history_error.as_deref().unwrap_or(""))
             .unwrap_or_else(|_| "\"History error\"".to_string());
         let warning = history_safety_warning(&self.history_safety_disabled, self.tabs.active_id());
-        let _ = chrome.evaluate_script(&format!(
+        self.eval_chrome_and_drawer(&format!(
             "window.setHistory?.({json}); window.setHistoryEnabled?.({}); window.setHistoryWritable?.({}); window.setHistoryError?.({error}); window.setHistorySafetyWarning?.({warning});",
             self.history_enabled, self.history_writable
         ));
@@ -2184,6 +2728,30 @@ impl App {
     /// is never changed and the UI never sees the half-created tab. The only
     /// trace of a failure is a skipped id, which is harmless because ids are
     /// monotonic and never reused.
+    fn open_tab_background(&mut self, url: &str) -> Result<(), String> {
+        if self.tabs.len() >= session::MAX_TABS {
+            return Err("tab limit reached".to_string());
+        }
+        if !is_allowed_page_url(url) {
+            return Err("refusing a tab with an unsafe URL".to_string());
+        }
+        let id = self.tabs.add(url);
+        let page = match self.create_page(id, url, false) {
+            Ok(page) => page,
+            Err(error) => {
+                let _ = self.tabs.close(id);
+                clear_history_safety_disabled(&mut self.history_safety_disabled, id);
+                return Err(error);
+            }
+        };
+        self.last_active.insert(id, Instant::now());
+        self.pages.insert(id, page);
+        self.push_tabs();
+        self.push_performance();
+        self.save_session();
+        Ok(())
+    }
+
     fn open_tab(&mut self, url: &str) -> Result<(), String> {
         if self.tabs.len() >= session::MAX_TABS {
             return Err("tab limit reached".to_string());
@@ -2312,6 +2880,8 @@ impl App {
         self.suspended_tabs.remove(&id);
         self.tab_current_urls.remove(&id);
         #[cfg(windows)]
+        self.context_menu_subscriptions.remove(&id);
+        #[cfg(windows)]
         self.fullscreen_subscriptions.remove(&id);
         #[cfg(windows)]
         self.favicon_subscriptions.remove(&id);
@@ -2414,6 +2984,8 @@ impl App {
     }
 
     fn handle_navigated(&mut self, tab: TabId, url: String) {
+        #[cfg(windows)]
+        clear_middle_button_latch();
         if let Some(cell) = self.tab_current_urls.get(&tab)
             && let Ok(mut guard) = cell.write()
         {
@@ -2432,10 +3004,8 @@ impl App {
         }
     }
 
-    fn save_session(&self) {
-        let Some(path) = &self.session_path else {
-            return;
-        };
+    fn build_session_snapshot(&self) -> Option<(PathBuf, Session)> {
+        let path = self.session_path.as_ref()?;
         let mut persisted_tabs = Vec::new();
         let mut active_index = 0usize;
         let active_id = self.tabs.active_id();
@@ -2449,15 +3019,38 @@ impl App {
             persisted_tabs.push(tab.url().to_string());
         }
         if persisted_tabs.is_empty() {
-            return;
+            return None;
         }
-        let snapshot = Session {
-            tabs: persisted_tabs,
-            active_index,
+        Some((
+            path.clone(),
+            Session {
+                tabs: persisted_tabs,
+                active_index,
+            },
+        ))
+    }
+
+    fn save_session(&self) {
+        let Some(payload) = self.build_session_snapshot() else {
+            return;
         };
-        if let Err(error) = session::save_session(path, &snapshot) {
+        if let Some(tx) = &self.session_tx {
+            let _ = tx.send(payload);
+        } else if let Err(error) = session::save_session(&payload.0, &payload.1) {
             eprintln!("Could not save session: {error}");
             self.set_status("Session could not be saved");
+        }
+    }
+
+    fn flush_session_on_exit(&mut self) {
+        self.session_tx.take();
+        if let Some(worker) = self.session_worker.take() {
+            let _ = worker.join();
+        }
+        if let Some((path, snapshot)) = self.build_session_snapshot()
+            && let Err(error) = session::save_session(&path, &snapshot)
+        {
+            eprintln!("Could not flush session on exit: {error}");
         }
     }
 
@@ -2549,6 +3142,8 @@ impl App {
                 }
             }
             "close" => {
+                #[cfg(windows)]
+                clear_middle_button_latch();
                 let Some(id) = parse_tab_id(&command.value) else {
                     return;
                 };
@@ -2758,52 +3353,34 @@ impl App {
                 self.push_downloads();
             }
             "shield.update_lists" => {
-                let data_dir = self.data_directory.clone();
-                let filters_path = self.filters_path.clone();
-                let engine_ref = Arc::clone(&self.shield_engine);
-                let proxy = self.proxy.clone();
-                self.set_status("Downloading uBlock Origin + EasyList rules...");
-                thread::spawn(move || {
-                    let mut downloaded: Vec<String> = Vec::new();
-                    for (_name, url) in pulse_browser::shield::OFFICIAL_UBLOCK_LISTS {
-                        let ps_cmd = format!(
-                            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 '{url}').Content"
-                        );
-                        let Ok(out) = std::process::Command::new("powershell")
-                            .args(["-NoProfile", "-Command", &ps_cmd])
-                            .output()
-                        else {
-                            continue;
-                        };
-                        if !out.status.success()
-                            || out.stdout.is_empty()
-                            || (out.stdout.len() as u64)
-                                > pulse_browser::shield::MAX_CUSTOM_FILTERS_BYTES
-                        {
-                            continue;
-                        }
-                        if let Ok(text) = String::from_utf8(out.stdout) {
-                            downloaded.push(text);
-                        }
-                    }
-                    let result = if downloaded.is_empty() {
-                        Err("Could not download filter lists".to_string())
-                    } else {
-                        ShieldEngine::compile_and_save_lists(&data_dir, &downloaded, &filters_path)
-                            .map(|next_engine| {
-                                let count = next_engine.rule_count();
-                                if let Ok(mut guard) = engine_ref.write() {
-                                    *guard = next_engine;
-                                }
-                                count
-                            })
-                    };
-                    let _ = proxy.send_event(BrowserEvent::ShieldListsUpdated(result));
-                });
+                self.spawn_shield_list_update(false, Duration::ZERO);
             }
             "back" => self.back_active(),
             "forward" => self.forward_active(),
             "reload" => self.reload_active(),
+            "stop" => {
+                #[cfg(windows)]
+                {
+                    use wry::WebViewExtWindows;
+                    if let Some(page) = self.pages.get(&self.tabs.active_id()) {
+                        let _ = unsafe { page.webview().Stop() };
+                    }
+                }
+            }
+            "tab.reload" => {
+                let target_id = if command.value.trim().is_empty() {
+                    self.tabs.active_id()
+                } else if let Some(id) = parse_tab_id(&command.value) {
+                    id
+                } else {
+                    return;
+                };
+                if let Some(page) = self.pages.get(&target_id)
+                    && let Err(error) = page.reload()
+                {
+                    eprintln!("Tab reload failed: {error}");
+                }
+            }
             "home" => self.navigate(HOME),
             "reopen_closed" => {
                 let Some(url) = pop_closed_tab(&mut self.closed_tabs) else {
@@ -2914,6 +3491,8 @@ impl App {
                         self.suspended_tabs.remove(&other);
                         self.tab_current_urls.remove(&other);
                         #[cfg(windows)]
+                        self.context_menu_subscriptions.remove(&other);
+                        #[cfg(windows)]
                         self.fullscreen_subscriptions.remove(&other);
                         #[cfg(windows)]
                         self.favicon_subscriptions.remove(&other);
@@ -2972,6 +3551,10 @@ impl App {
                     _ => return,
                 };
                 self.shield_enabled_flag.store(enabled, Ordering::Relaxed);
+                #[cfg(windows)]
+                for sub in self.shield_subscriptions.values() {
+                    sub.sync_enabled(enabled);
+                }
                 self.update_preferences(
                     |prefs| {
                         prefs.shield_enabled = enabled;
@@ -3112,35 +3695,53 @@ impl App {
                         return;
                     }
                 };
-                let mut next = self.bookmarks.clone();
-                let mut added = 0usize;
-                for bm in imported {
-                    if matches!(next.try_add(&bm.url, &bm.title), Ok(true)) {
-                        added += 1;
+                self.commit_imported_bookmarks(imported, source.label());
+            }
+            "bookmarks.import_html" => {
+                if !self.bookmarks_writable {
+                    self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+                    return;
+                }
+                let proxy = self.proxy.clone();
+                thread::spawn(move || {
+                    let ps_script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                        Add-Type -AssemblyName System.Windows.Forms; \
+                        $dlg = New-Object System.Windows.Forms.OpenFileDialog; \
+                        $dlg.Title = 'Import Bookmarks HTML (Firefox / any browser)'; \
+                        $dlg.Filter = 'HTML Bookmarks (*.html;*.htm)|*.html;*.htm|All files (*.*)|*.*'; \
+                        if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { \
+                          Write-Output $dlg.FileName \
+                        }";
+                    let mut cmd = std::process::Command::new("powershell");
+                    cmd.args([
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-STA",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        ps_script,
+                    ]);
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::process::CommandExt;
+                        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                        cmd.creation_flags(CREATE_NO_WINDOW);
                     }
-                }
-                if added == 0 {
-                    self.set_bookmarks_status(&format!(
-                        "No new bookmarks to import from {}",
-                        source.label()
-                    ));
-                    return;
-                }
-                if let Err(error) = next.save(&self.bookmarks_path) {
-                    self.set_bookmarks_status(&format!("Import failed: {error}"));
-                    return;
-                }
-                self.bookmarks = next;
-                self.bookmarks_error = None;
-                if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
-                    *dial = self.bookmarks.bookmarks.clone();
-                }
-                self.push_bookmarks();
-                self.reload_start_pages();
-                self.set_bookmarks_status(&format!(
-                    "Imported {added} bookmark(s) from {}",
-                    source.label()
-                ));
+                    let picked = cmd.output().ok().and_then(|out| {
+                        if !out.status.success() {
+                            return None;
+                        }
+                        let text = String::from_utf8(out.stdout).ok()?;
+                        let trimmed = text.trim();
+                        if trimmed.is_empty() {
+                            None
+                        } else {
+                            Some(PathBuf::from(trimmed))
+                        }
+                    });
+                    let _ = proxy.send_event(BrowserEvent::HtmlBookmarkImportPicked(picked));
+                });
             }
             // Expandable panel: closed set of values, no arbitrary sizes.
             "panel.set" => match command.value.as_str() {
@@ -3149,6 +3750,154 @@ impl App {
                 "closed" => self.set_panel_mode(PanelMode::Closed),
                 _ => {}
             },
+            "drawer.ready" => {
+                self.drawer_ready = true;
+                self.push_drawer_state();
+            }
+            "drawer.open_customize_tab" => {
+                let tab: &'static str = match command.value.trim() {
+                    "all" => "all",
+                    "theme" => "theme",
+                    "shield" => "shield",
+                    "privacy" => "privacy",
+                    "tools" => "tools",
+                    _ => return,
+                };
+                let Ok(tab_json) = serde_json::to_string(tab) else {
+                    return;
+                };
+                if self.current_layout() == LayoutMode::Top {
+                    self.drawer_panel = DrawerPanel::Customize;
+                    if let Err(error) = self.ensure_drawer() {
+                        eprintln!("Could not open side drawer: {error}");
+                        self.drawer_panel = DrawerPanel::None;
+                        self.pending_customize_tab = None;
+                        self.set_status("Side panel could not be opened");
+                        return;
+                    }
+                    self.relayout();
+                    if let Some(chrome) = &self.chrome {
+                        let _ = chrome.evaluate_script("window.syncDrawerState?.(\"customize\")");
+                    }
+                    if self.drawer_ready
+                        && let Some(drawer) = &self.drawer
+                    {
+                        self.pending_customize_tab = None;
+                        let _ = drawer.evaluate_script(&format!(
+                            "window.setDrawerPanel?.(\"customize\", {}); window.setCustomizeTab?.({tab_json})",
+                            self.drawer_width
+                        ));
+                        let _ = drawer.focus();
+                    } else {
+                        self.pending_customize_tab = Some(tab);
+                    }
+                } else if let Some(chrome) = &self.chrome {
+                    let _ = chrome.focus();
+                    let _ =
+                        chrome.evaluate_script(&format!("window.openCustomizeTab?.({tab_json})"));
+                }
+            }
+            "drawer.set" => {
+                let Some(next) = DrawerPanel::parse_id(&command.value) else {
+                    return;
+                };
+                if next != DrawerPanel::None && self.current_layout() != LayoutMode::Top {
+                    return;
+                }
+                self.drawer_panel = next;
+                if next != DrawerPanel::None
+                    && let Err(error) = self.ensure_drawer()
+                {
+                    eprintln!("Could not open side drawer: {error}");
+                    self.drawer_panel = DrawerPanel::None;
+                    self.set_status("Side panel could not be opened");
+                    return;
+                }
+                self.relayout();
+                let Ok(id_json) = serde_json::to_string(next.id()) else {
+                    return;
+                };
+                if let Some(chrome) = &self.chrome {
+                    let _ = chrome.evaluate_script(&format!("window.syncDrawerState?.({id_json})"));
+                }
+                if self.drawer_ready
+                    && let Some(drawer) = &self.drawer
+                {
+                    let _ = drawer.evaluate_script(&format!(
+                        "window.setDrawerPanel?.({id_json}, {})",
+                        self.drawer_width
+                    ));
+                    if next != DrawerPanel::None {
+                        let _ = drawer.focus();
+                    }
+                }
+                if next == DrawerPanel::None {
+                    self.focus_active_page();
+                }
+            }
+            "chrome.toggle_panel" => {
+                let panel = match command.value.as_str() {
+                    "bookmarks" | "command" | "find" | "history" | "downloads" | "customize" => {
+                        command.value.as_str()
+                    }
+                    _ => return,
+                };
+                if let Some(chrome) = &self.chrome {
+                    let Ok(panel_json) = serde_json::to_string(panel) else {
+                        return;
+                    };
+                    let _ = chrome.focus();
+                    let _ = chrome
+                        .evaluate_script(&format!("window.togglePanelFromNative?.({panel_json})"));
+                }
+            }
+            "chrome.focus_address" => {
+                self.focus_address();
+            }
+            "tab.close_active" => {
+                #[cfg(windows)]
+                clear_middle_button_latch();
+                let id = self.tabs.active_id();
+                if self.pinned_tabs.contains(&id) {
+                    self.set_status("Unpin tab before closing");
+                    return;
+                }
+                if self.tabs.len() == 1 {
+                    self.set_status("At least one tab must stay open");
+                    return;
+                }
+                if self.close_tab(id) {
+                    self.set_status("");
+                    self.save_session();
+                    self.focus_active_page();
+                } else {
+                    self.set_status("Tab could not be closed");
+                }
+            }
+            "drawer.resize" => {
+                let Ok(raw) = command.value.trim().parse::<u32>() else {
+                    return;
+                };
+                let clamped = raw.clamp(MIN_DRAWER_WIDTH, MAX_DRAWER_WIDTH);
+                if self.drawer_width != clamped {
+                    self.drawer_width = clamped;
+                    self.relayout();
+                }
+            }
+            "drawer.resize_end" => {
+                let Ok(raw) = command.value.trim().parse::<u32>() else {
+                    return;
+                };
+                let clamped = raw.clamp(MIN_DRAWER_WIDTH, MAX_DRAWER_WIDTH);
+                self.drawer_width = clamped;
+                self.relayout();
+                self.update_preferences(
+                    |prefs| {
+                        prefs.drawer_width = clamped;
+                    },
+                    false,
+                );
+            }
             // Bookmark actions. `bookmark.add` uses native active URL; no
             // trusted page ever controls which URL is bookmarked. Open/remove
             // payloads are validated + membership-checked. `bookmarks_writable`
@@ -3217,7 +3966,7 @@ impl App {
                     self.set_status(&error);
                 }
             }
-            "bookmark.add" => self.add_bookmark(),
+            "bookmark.add" => self.add_bookmark(&command.value),
             "bookmark.remove" => self.remove_bookmark(&command.value),
             "bookmark.open" => self.open_bookmark(&command.value),
             // Opt-in history. trusted chrome only; `permissions_ready` above.
@@ -3291,6 +4040,12 @@ impl App {
                     },
                     false,
                 );
+                if layout == LayoutMode::Sidebar {
+                    self.drawer_panel = DrawerPanel::None;
+                    if let Some(chrome) = &self.chrome {
+                        let _ = chrome.evaluate_script("window.syncDrawerState?.(\"\")");
+                    }
+                }
                 self.relayout();
             }
             "prefs.set_glow" => {
@@ -3359,7 +4114,7 @@ impl ApplicationHandler<BrowserEvent> for App {
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
             let icon = build_pulse_window_icon();
             let attributes = Window::default_attributes()
-                .with_title("Pulse Browser — Preview")
+                .with_title("Pulse Browser")
                 .with_decorations(false)
                 .with_window_icon(icon.clone())
                 .with_inner_size(LogicalSize::new(1200, 800))
@@ -3486,6 +4241,7 @@ impl ApplicationHandler<BrowserEvent> for App {
             BrowserEvent::Command(body) => {
                 self.handle_command(&body);
                 if self.exit_requested {
+                    self.flush_session_on_exit();
                     let clear_on_exit = self
                         .preferences
                         .read()
@@ -3529,6 +4285,12 @@ impl ApplicationHandler<BrowserEvent> for App {
                     }
                 }
                 self.sync_visibility();
+                if self.shield_enabled_flag.load(Ordering::Relaxed)
+                    && !is_temp_test_data_dir(&self.data_directory)
+                    && ShieldEngine::needs_auto_update(&self.data_directory)
+                {
+                    self.spawn_shield_list_update(true, Duration::from_secs(2));
+                }
             }
             BrowserEvent::PermissionsTimedOut => {
                 if permission_check_failed(self.permissions_ready, self.error.is_some()) {
@@ -3569,6 +4331,11 @@ impl ApplicationHandler<BrowserEvent> for App {
                         && let Err(error) = chrome.reload()
                     {
                         eprintln!("Dev UI chrome reload failed: {error}");
+                    }
+                    if let Some(drawer) = &self.drawer
+                        && let Err(error) = drawer.reload()
+                    {
+                        eprintln!("Dev UI drawer reload failed: {error}");
                     }
                 }
                 dev_ui::DevUiReload::StartPage => {
@@ -3629,6 +4396,20 @@ impl ApplicationHandler<BrowserEvent> for App {
                 if loading {
                     self.loading_tabs.insert(tab);
                     self.shield_blocked_counts.remove(&tab);
+                    #[cfg(windows)]
+                    if self.shield_enabled_flag.load(Ordering::Relaxed)
+                        && let Some(page) = self.pages.get(&tab)
+                        && let Some(tab_url) = self.tabs.get(tab).map(|t| t.url())
+                        && let Ok(engine) = self.shield_engine.read()
+                    {
+                        let (css, script) = engine.cosmetic_and_scriptlets_for_url(tab_url);
+                        if let Some(css) = css {
+                            shield_webview::inject_cosmetic_css(page, &css);
+                        }
+                        if let Some(script) = script {
+                            shield_webview::inject_scriptlets(page, &script);
+                        }
+                    }
                 } else {
                     self.loading_tabs.remove(&tab);
                     #[cfg(windows)]
@@ -3669,14 +4450,20 @@ impl ApplicationHandler<BrowserEvent> for App {
                     }
                 }
             }
-            BrowserEvent::NewTabRequested(url) => {
+            BrowserEvent::NewTabRequested { url, background } => {
                 if !self.permissions_ready {
                     return;
                 }
-                match self.open_tab(&url) {
+                let result = if background {
+                    self.open_tab_background(&url)
+                } else {
+                    self.open_tab(&url).inspect(|()| self.save_session())
+                };
+                match result {
                     Ok(()) => {
-                        self.set_status("");
-                        self.save_session();
+                        if !background {
+                            self.set_status("");
+                        }
                     }
                     Err(error) => {
                         eprintln!("New-tab link failed: {error}");
@@ -3832,14 +4619,18 @@ impl ApplicationHandler<BrowserEvent> for App {
                     ));
                 }
             }
-            BrowserEvent::ShieldListsUpdated(result) => match result {
+            BrowserEvent::ShieldListsUpdated { result, silent } => match result {
                 Ok(rules) => {
                     self.push_shield();
                     self.push_preferences();
-                    self.set_status(&format!("Pulse Shield updated ({rules} rules active)"));
+                    if !silent {
+                        self.set_status(&format!("Pulse Shield updated ({rules} rules active)"));
+                    }
                 }
                 Err(error) => {
-                    self.set_status(&error);
+                    if !silent {
+                        self.set_status(&error);
+                    }
                 }
             },
             #[cfg(windows)]
@@ -3889,12 +4680,22 @@ impl ApplicationHandler<BrowserEvent> for App {
                 Ok(()) => self.set_status("Cookies & site data cleared"),
                 Err(error) => self.set_status(&error),
             },
+            BrowserEvent::HtmlBookmarkImportPicked(picked) => {
+                let Some(path) = picked else {
+                    return;
+                };
+                match import::import_from_html_file(&path) {
+                    Ok(list) => self.commit_imported_bookmarks(list, "HTML file"),
+                    Err(error) => self.set_bookmarks_status(&error),
+                }
+            }
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => {
+                self.flush_session_on_exit();
                 let clear_on_exit = self
                     .preferences
                     .read()
@@ -3904,6 +4705,10 @@ impl ApplicationHandler<BrowserEvent> for App {
                     let _ = privacy_webview::clear_browsing_data(chrome, |_| {});
                 }
                 event_loop.exit();
+            }
+            WindowEvent::Focused(true) => {
+                #[cfg(windows)]
+                clear_middle_button_latch();
             }
             WindowEvent::Resized(_) => {
                 // `relayout` reads the window's current inner size; re-lay out
@@ -4020,10 +4825,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     last_active.insert(tabs.active_id(), Instant::now());
     #[cfg(debug_assertions)]
     let dev_ui = dev_ui::is_enabled().then(dev_ui::DevUiPaths::from_manifest_dir);
+    let (session_tx, session_rx) = std::sync::mpsc::channel::<(PathBuf, Session)>();
+    let session_worker = thread::spawn(move || {
+        while let Ok(mut pending) = session_rx.recv() {
+            // Coalesce rapid navigations so only the latest snapshot hits disk.
+            while let Ok(newer) = session_rx.try_recv() {
+                pending = newer;
+            }
+            if let Err(error) = session::save_session(&pending.0, &pending.1) {
+                eprintln!("Could not save session: {error}");
+            }
+        }
+    });
+    let initial_drawer_width = preferences.drawer_width;
     let mut app = App {
         proxy: event_loop.create_proxy(),
         window: None,
         chrome: None,
+        drawer: None,
+        drawer_ready: false,
+        drawer_panel: DrawerPanel::None,
+        pending_customize_tab: None,
+        drawer_width: initial_drawer_width,
         tabs,
         pages: HashMap::new(),
         #[cfg(windows)]
@@ -4035,7 +4858,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(windows)]
         audio_subscriptions: HashMap::new(),
         favicon_subscriptions: HashMap::new(),
+        #[cfg(windows)]
         fullscreen_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        context_menu_subscriptions: HashMap::new(),
         shield_engine,
         data_directory: data_directory.clone(),
         filters_path,
@@ -4051,6 +4877,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         downloads: Vec::new(),
         next_download_id: Arc::new(AtomicU64::new(1)),
         shield_enabled_flag,
+        shield_updating: Arc::new(AtomicBool::new(false)),
         allow_new_tab_links_flag,
         allow_downloads_flag,
         shield_blocked_counts: HashMap::new(),
@@ -4066,6 +4893,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         exit_requested: false,
         downloads_fallback_dir,
         session_path,
+        session_tx: Some(session_tx),
+        session_worker: Some(session_worker),
         web_context: WebContext::new(Some(data_directory.join("WebView2"))),
         permissions_ready: false,
         permission_completion: Arc::new(AtomicBool::new(false)),
@@ -4515,6 +5344,10 @@ mod tests {
     fn chrome_navigation_is_limited_to_its_root_document() {
         assert!(is_chrome_url("http://pulse.localhost/"));
         assert!(is_chrome_url("pulse://localhost/"));
+        assert!(is_chrome_url("pulse://localhost/drawer"));
+        assert!(is_chrome_url("http://pulse.localhost/drawer"));
+        assert!(!is_chrome_url("http://pulse.localhost/drawer?x=1"));
+        assert!(!is_chrome_url("http://pulse.localhost/drawer/"));
         assert!(!is_chrome_url("http://pulse.localhost/other"));
         assert!(!is_chrome_url("http://pulse.localhost/%69ndex.html"));
         assert!(!is_chrome_url("http://pulse.localhost/INDEX.HTML"));
@@ -4772,6 +5605,39 @@ mod tests {
     }
 
     #[test]
+    fn classify_new_window_request_allows_user_gestures_and_blocks_popups() {
+        assert_eq!(
+            classify_new_window_request(false, false, false, false, false),
+            None
+        );
+        assert_eq!(
+            classify_new_window_request(false, false, false, true, false),
+            Some(true)
+        );
+        assert_eq!(
+            classify_new_window_request(false, false, true, true, false),
+            Some(false)
+        );
+        assert_eq!(
+            classify_new_window_request(false, true, false, false, false),
+            Some(true)
+        );
+        assert_eq!(
+            classify_new_window_request(false, true, true, false, false),
+            Some(false)
+        );
+        // Stale middle-button latch while left mouse button is held stays blocked.
+        assert_eq!(
+            classify_new_window_request(false, false, false, true, true),
+            None
+        );
+        assert_eq!(
+            classify_new_window_request(true, false, false, false, false),
+            Some(false)
+        );
+    }
+
+    #[test]
     fn closed_tabs_stack_is_lifo_bounded_and_safe() {
         let mut stack = Vec::new();
         push_closed_tab(&mut stack, "javascript:alert(1)");
@@ -4864,7 +5730,7 @@ mod tests {
         );
         // Page top == chrome height: no clipping, no overlap.
         let chrome = chrome_bounds(1000, 1000, LayoutMode::Top, false, PanelMode::Open);
-        let page = page_bounds(1000, 1000, LayoutMode::Top, false, PanelMode::Open);
+        let page = page_bounds(1000, 1000, LayoutMode::Top, false, PanelMode::Open, 0);
         assert_eq!(
             page_height(1000, false, PanelMode::Open),
             page.size.to_logical::<u32>(1.0).height
@@ -4895,7 +5761,7 @@ mod tests {
     #[test]
     fn bounds_sidebar_sizes_and_clamps_without_overlap() {
         let chrome_closed = chrome_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed);
-        let page_closed = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed);
+        let page_closed = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed, 0);
         assert_eq!(
             chrome_closed.size.to_logical::<u32>(1.0).width,
             SIDEBAR_WIDTH
@@ -4907,7 +5773,7 @@ mod tests {
         );
 
         let chrome_open = chrome_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Open);
-        let page_open = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Open);
+        let page_open = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Open, 0);
         assert_eq!(
             chrome_open.size.to_logical::<u32>(1.0).width,
             SIDEBAR_PANEL_WIDTH
@@ -4923,7 +5789,14 @@ mod tests {
 
         // At minimum width (560px), open sidebar clamps so page keeps MIN_PAGE_WIDTH (300px).
         let chrome_min = chrome_bounds(MIN_WIDTH, 800, LayoutMode::Sidebar, false, PanelMode::Open);
-        let page_min = page_bounds(MIN_WIDTH, 800, LayoutMode::Sidebar, false, PanelMode::Open);
+        let page_min = page_bounds(
+            MIN_WIDTH,
+            800,
+            LayoutMode::Sidebar,
+            false,
+            PanelMode::Open,
+            0,
+        );
         assert_eq!(
             chrome_min.size.to_logical::<u32>(1.0).width,
             MIN_WIDTH - MIN_PAGE_WIDTH
@@ -4936,6 +5809,63 @@ mod tests {
                 .width,
             1
         );
+    }
+
+    #[test]
+    fn bounds_right_drawer_clamps_and_never_overlaps() {
+        assert_eq!(
+            effective_drawer_width(1200, LayoutMode::Top, DrawerPanel::None, 360),
+            0
+        );
+        assert_eq!(
+            effective_drawer_width(1200, LayoutMode::Sidebar, DrawerPanel::History, 360),
+            0
+        );
+        assert_eq!(
+            effective_drawer_width(1200, LayoutMode::Top, DrawerPanel::History, 100),
+            MIN_DRAWER_WIDTH
+        );
+        assert_eq!(
+            effective_drawer_width(1200, LayoutMode::Top, DrawerPanel::History, 900),
+            MAX_DRAWER_WIDTH
+        );
+        // At 560px minimum width, drawer leaves MIN_PAGE_WIDTH (300px) for the page.
+        assert_eq!(
+            effective_drawer_width(MIN_WIDTH, LayoutMode::Top, DrawerPanel::History, 400),
+            MIN_WIDTH - MIN_PAGE_WIDTH
+        );
+
+        for (w, h, bar, mode) in [
+            (1200, 800, false, PanelMode::Closed),
+            (1200, 800, true, PanelMode::Closed),
+            (1200, 800, false, PanelMode::Compact),
+            (MIN_WIDTH, 800, false, PanelMode::Closed),
+        ] {
+            let dw = effective_drawer_width(w, LayoutMode::Top, DrawerPanel::History, 380);
+            let c = chrome_bounds(w, h, LayoutMode::Top, bar, mode);
+            let p = page_bounds(w, h, LayoutMode::Top, bar, mode, dw);
+            let d = drawer_bounds(w, h, bar, mode, dw);
+            assert_eq!(
+                p.size.to_logical::<u32>(1.0).width + d.size.to_logical::<u32>(1.0).width,
+                w
+            );
+            assert_eq!(
+                d.position.to_logical::<u32>(1.0).x,
+                p.size.to_logical::<u32>(1.0).width
+            );
+            assert_eq!(
+                p.position.to_logical::<u32>(1.0).y,
+                c.size.to_logical::<u32>(1.0).height
+            );
+            assert_eq!(
+                d.position.to_logical::<u32>(1.0).y,
+                c.size.to_logical::<u32>(1.0).height
+            );
+            assert_eq!(
+                c.size.to_logical::<u32>(1.0).height + d.size.to_logical::<u32>(1.0).height,
+                h
+            );
+        }
     }
 
     #[test]
@@ -4966,7 +5896,7 @@ mod tests {
             1
         );
         assert_eq!(
-            page_bounds(0, 1000, LayoutMode::Top, false, PanelMode::Closed)
+            page_bounds(0, 1000, LayoutMode::Top, false, PanelMode::Closed, 0)
                 .size
                 .to_logical::<u32>(1.0)
                 .width,

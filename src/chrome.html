@@ -9,18 +9,18 @@
     :root {
       color-scheme: dark;
 
-      /* Original Pulse palette: black steel, cool steel, one restrained red. */
-      --pulse-bg: #08090b;
-      --pulse-steel-1: #0f1115;
-      --pulse-steel-2: #151820;
-      --pulse-steel-3: #1b1f28;
-      --pulse-steel-4: #252a34;
-      --pulse-steel-5: #343a46;
-      --pulse-steel-edge: #596170;
+      /* Refined Pulse GX Studio palette: obsidian steel, neutral silver chrome, restrained neon accent. */
+      --pulse-bg: #090a0f;
+      --pulse-steel-1: #11131b;
+      --pulse-steel-2: #171a24;
+      --pulse-steel-3: #1f2433;
+      --pulse-steel-4: #282e40;
+      --pulse-steel-5: #363e52;
+      --pulse-steel-edge: #5a647a;
 
       --pulse-text: #f3f5f8;
-      --pulse-text-muted: #b6beca;
-      --pulse-text-subtle: #9aa3b2;
+      --pulse-text-muted: #c7cfdc;
+      --pulse-text-subtle: #96a0b2;
 
       --pulse-red: #ff4d5f;
       --pulse-red-hot: #ff6a78;
@@ -80,24 +80,21 @@
       height: 38px;
       min-width: 0;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       gap: 4px;
-      padding: 0 0 0 6px;
-      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
+      padding: 6px 0 0 8px;
+      border-bottom: 0;
       background: var(--pulse-bg);
       position: relative;
       z-index: 2;
     }
-    body[data-glow="on"] .tabstrip {
-      box-shadow: 0 1px 10px color-mix(in srgb, var(--pulse-red) 28%, transparent);
-    }
 
     .tabstrip-brand {
       flex: 0 0 auto;
-      width: 32px;
-      height: 32px;
-      margin-right: 2px;
-      border-radius: 3px;
+      width: 30px;
+      height: 30px;
+      margin: 0 4px 2px 0;
+      border-radius: 6px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -105,7 +102,7 @@
       transition: background-color 120ms ease, color 120ms ease;
     }
     .tabstrip-brand:hover {
-      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+      background: rgba(255, 255, 255, 0.07);
       color: var(--pulse-red-hot);
     }
     body[data-glow="on"] .tabstrip-brand svg {
@@ -115,33 +112,36 @@
     .tabstrip .command-trigger {
       flex: 0 0 auto;
       width: 34px;
-      height: 100%;
+      height: 38px;
+      margin-top: -6px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: color-mix(in srgb, var(--pulse-red) 78%, var(--pulse-text-muted));
+      color: var(--pulse-text-muted);
       transition: background-color 110ms ease, color 110ms ease;
     }
     .tabstrip .command-trigger:hover,
     .tabstrip .command-trigger:focus-visible {
-      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
-      color: var(--pulse-red-hot);
+      background: rgba(255, 255, 255, 0.07);
+      color: #f8fafc;
     }
     .tabstrip .command-trigger[aria-expanded="true"] {
-      background: color-mix(in srgb, var(--pulse-red) 22%, var(--pulse-steel-3));
+      background: color-mix(in srgb, var(--pulse-red) 18%, var(--pulse-steel-3));
       color: var(--pulse-text);
     }
 
     .titlebar-drag {
       flex: 1 1 28px;
       min-width: 16px;
-      height: 100%;
+      height: 38px;
+      margin-top: -6px;
       cursor: default;
     }
 
     .window-controls {
       flex: 0 0 auto;
-      height: 100%;
+      height: 38px;
+      margin-top: -6px;
       display: flex;
       align-items: stretch;
     }
@@ -151,12 +151,12 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      color: color-mix(in srgb, var(--pulse-red) 75%, var(--pulse-text-muted));
+      color: var(--pulse-text-muted);
       transition: background-color 110ms ease, color 110ms ease;
     }
     .win-btn:hover {
-      background: color-mix(in srgb, var(--pulse-red) 16%, var(--pulse-steel-2));
-      color: var(--pulse-red-hot);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
     }
     .win-btn:active {
       transform: none;
@@ -196,24 +196,25 @@
     .tab {
       position: relative;
       flex: 0 0 auto;
-      min-width: 96px;
-      max-width: 220px;
-      height: 28px;
+      min-width: 104px;
+      max-width: 224px;
+      height: 32px;
       display: flex;
       align-items: center;
       border: 1px solid transparent;
-      border-radius: 3px;
+      border-bottom: 0;
+      border-radius: 8px 8px 0 0;
       background: transparent;
-      color: var(--pulse-text-muted);
+      color: var(--pulse-text-subtle);
       transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
       animation: pulse-tab-in 140ms ease-out;
     }
     @keyframes pulse-tab-in {
-      from { opacity: 0; transform: translateY(-3px) scale(.97); }
+      from { opacity: 0; transform: translateY(-2px); }
       to { opacity: 1; transform: none; }
     }
     @keyframes pulse-panel-in {
-      from { opacity: 0; transform: translateY(-6px); }
+      from { opacity: 0; transform: translateY(-4px); }
       to { opacity: 1; transform: none; }
     }
     @keyframes pulse-star-pop {
@@ -224,22 +225,30 @@
     .panel:not([hidden]) { animation: pulse-panel-in 150ms ease-out; }
     .is-popping { animation: pulse-star-pop 190ms ease-out; }
     .tab:hover {
-      background: color-mix(in srgb, var(--pulse-red) 12%, var(--pulse-steel-2));
+      background: rgba(255, 255, 255, 0.05);
       color: var(--pulse-text);
     }
     .tab.is-active {
-      border-color: color-mix(in srgb, var(--pulse-red) 75%, var(--pulse-steel-5));
-      background: color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-3));
+      border-color: rgba(255, 255, 255, 0.09);
+      background: var(--pulse-steel-1);
       color: var(--pulse-text);
-      box-shadow: inset 0 1px 0 color-mix(in srgb, var(--pulse-red-hot) 60%, transparent);
+      box-shadow: none;
     }
-    body[data-glow="on"] .tab.is-active {
-      box-shadow:
-        inset 0 1px 0 color-mix(in srgb, var(--pulse-red-hot) 60%, transparent),
-        0 0 12px color-mix(in srgb, var(--pulse-red) 30%, transparent);
+    .tab.is-active::before {
+      content: "";
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 0;
+      height: 2px;
+      border-radius: 0 0 2px 2px;
+      background: var(--pulse-red);
     }
-    .tab.is-sleeping { opacity: .72; border-style: dashed; border-color: var(--pulse-steel-4); }
-    .tab.is-sleeping:hover { opacity: .94; }
+    body[data-glow="on"] .tab.is-active::before {
+      box-shadow: 0 1px 10px color-mix(in srgb, var(--pulse-red) 75%, transparent);
+    }
+    .tab.is-sleeping { opacity: .58; border-color: transparent; }
+    .tab.is-sleeping:hover { opacity: .92; }
     .tab.is-pinned { min-width: 38px; max-width: 44px; justify-content: center; }
     .tab.is-pinned .tab-select { flex: 0 0 auto; padding: 0 4px; justify-content: center; }
     .tab.is-pinned .tab-label,
@@ -333,50 +342,76 @@
       object-fit: contain;
       display: block;
     }
-    body[data-layout="top"][data-bookmarks-bar="on"] #bookmarks-panel {
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-panel {
       display: flex !important;
-      flex: 0 0 38px;
-      height: 38px;
+      flex: 0 0 34px;
+      height: 34px;
+      background: var(--pulse-bg);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      padding: 0 10px;
     }
     body[data-layout="top"][data-bookmarks-bar="on"] #bookmarks-close {
       display: none;
     }
+    #bookmarks-panel .header-action {
+      border: 0;
+      background: transparent;
+      color: #94a3b8;
+      padding: 0 8px;
+      height: 24px;
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 5px;
+    }
+    #bookmarks-panel .header-action:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.07);
+      color: #f8fafc;
+    }
     .bookmark-folder-chip {
       flex: 0 0 auto;
-      height: 28px;
-      padding: 0 9px;
-      border: 1px solid transparent;
-      border-radius: 3px;
+      height: 26px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 5px;
       background: transparent;
-      color: var(--pulse-text);
+      color: #cbd5e1;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 500;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       white-space: nowrap;
-      transition: background-color 120ms ease, border-color 120ms ease;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .bookmark-folder-chip svg {
+      flex: 0 0 auto;
+      color: #94a3b8;
     }
     .bookmark-folder-chip:hover {
-      border-color: color-mix(in srgb, var(--pulse-red) 45%, transparent);
-      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+      background: rgba(255, 255, 255, 0.07);
+      color: #f8fafc;
+    }
+    .bookmark-folder-chip:hover svg {
+      color: var(--pulse-red-hot);
     }
     .bookmark-edit-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
       width: 18px;
       height: 18px;
       font-size: 11px;
       border-radius: 3px;
       color: var(--pulse-text-muted);
-      opacity: 0;
-      transition: opacity 110ms ease;
     }
     .bookmark-edit-btn:hover {
-      background: var(--pulse-steel-4);
-      color: var(--pulse-text);
+      background: rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
     }
     #bookmarks-list li:hover .bookmark-edit-btn,
+    #bookmarks-list li:focus-within .bookmark-edit-btn,
     #bookmarks-list .bookmark-edit-btn:focus-visible {
-      opacity: 1;
+      display: inline-flex;
     }
     .bookmark-inline-edit {
       display: inline-flex;
@@ -409,47 +444,50 @@
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
+      -webkit-mask-image: linear-gradient(90deg, #000 84%, transparent);
+      mask-image: linear-gradient(90deg, #000 84%, transparent);
     }
 
     .tab-close {
       flex: 0 0 auto;
-      width: 22px;
-      height: 22px;
-      margin-right: 3px;
-      border-radius: 3px;
-      color: var(--pulse-text-muted);
-      font-size: 15px;
+      width: 20px;
+      height: 20px;
+      margin-right: 4px;
+      border-radius: 4px;
+      color: var(--pulse-text-subtle);
+      font-size: 14px;
       line-height: 1;
-      opacity: .42;
+      opacity: 0;
       transition: opacity 110ms ease, background-color 110ms ease, color 110ms ease;
     }
     .tab:hover .tab-close,
     .tab.is-active .tab-close,
+    .tab:focus-within .tab-close,
     .tab-close:focus-visible {
       opacity: 1;
     }
     .tab-close:hover, .tab-close:focus-visible {
-      background: color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-4));
-      color: var(--pulse-text);
+      background: rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
     }
 
     .tab-new {
       flex: 0 0 auto;
-      width: 26px;
-      height: 26px;
+      width: 28px;
+      height: 28px;
+      margin-bottom: 2px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border: 1px solid color-mix(in srgb, var(--pulse-red) 35%, var(--pulse-steel-5));
-      border-radius: 3px;
-      background: color-mix(in srgb, var(--pulse-red) 12%, var(--pulse-steel-2));
-      color: var(--pulse-red);
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: #9aa5b8;
+      transition: background-color 120ms ease, color 120ms ease;
     }
     .tab-new:hover, .tab-new:focus-visible {
-      border-color: var(--pulse-red);
-      background: color-mix(in srgb, var(--pulse-red) 24%, var(--pulse-steel-3));
-      color: var(--pulse-red-hot);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
     }
 
     .toolbar {
@@ -461,18 +499,18 @@
       align-items: center;
       gap: 4px;
       padding: 0 10px;
-      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-5));
-      background: color-mix(in srgb, var(--pulse-red) 4%, var(--pulse-steel-1));
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 34%, rgba(255, 255, 255, 0.08));
+      background: var(--pulse-steel-1);
+    }
+    body[data-glow="on"] .toolbar {
+      box-shadow: 0 1px 10px color-mix(in srgb, var(--pulse-red) 14%, transparent);
     }
     .toolbar-divider {
       flex: 0 0 1px;
       width: 1px;
-      height: 22px;
+      height: 20px;
       margin: 0 4px;
-      background: color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
-    }
-    body[data-glow="on"] .toolbar-divider {
-      box-shadow: 0 0 6px color-mix(in srgb, var(--pulse-red) 45%, transparent);
+      background: rgba(255, 255, 255, 0.10);
     }
 
     /* Zero idle CPU: hidden completely when not loading. */
@@ -521,78 +559,353 @@
     }
 
     .toolbar > button {
+      position: relative;
       flex: 0 0 auto;
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      border: 1px solid transparent;
-      border-radius: 3px;
-      color: color-mix(in srgb, var(--pulse-red) 82%, var(--pulse-text-muted));
+      border: 0;
+      border-radius: 6px;
+      color: var(--pulse-text-muted);
       font-size: 16px;
       line-height: 1;
-      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+      transition: background-color 120ms ease, color 120ms ease;
     }
     .toolbar > button:hover, .toolbar > button:focus-visible {
-      border-color: color-mix(in srgb, var(--pulse-red) 45%, transparent);
-      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-3));
-      color: var(--pulse-red-hot);
+      background: rgba(255, 255, 255, 0.07);
+      color: #f8fafc;
     }
     .toolbar > button[aria-expanded="true"] {
-      border-color: var(--pulse-red);
-      background: color-mix(in srgb, var(--pulse-red) 22%, var(--pulse-steel-3));
-      color: var(--pulse-text);
-      box-shadow: inset 0 0 0 1px var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 16%, rgba(255, 255, 255, 0.04));
+      color: #f8fafc;
+    }
+    .toolbar > button[aria-expanded="true"]::after {
+      content: "";
+      position: absolute;
+      left: 7px;
+      right: 7px;
+      bottom: 2px;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--pulse-red);
     }
 
     form { flex: 1 1 auto; display: flex; min-width: 0; margin: 0 2px; }
 
     .address-box {
       flex: 1 1 auto;
-      height: 34px;
+      height: 32px;
       min-width: 0;
       display: flex;
       align-items: center;
       gap: 6px;
-      padding: 0 6px 0 6px;
-      border: 1px solid color-mix(in srgb, var(--pulse-red) 24%, var(--pulse-steel-4));
-      border-radius: 3px;
-      background: color-mix(in srgb, var(--pulse-bg) 72%, var(--pulse-steel-1));
-      transition: border-color 120ms ease, background-color 120ms ease;
+      padding: 0 6px 0 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      background: rgba(5, 6, 10, 0.62);
+      transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
     }
     .address-search-icon {
       flex: 0 0 auto;
-      color: color-mix(in srgb, var(--pulse-red) 62%, var(--pulse-text-subtle));
+      color: var(--pulse-text-subtle);
       display: block;
     }
-    .address-box:hover { border-color: color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-edge)); }
+    .address-box:hover { border-color: rgba(255, 255, 255, 0.16); }
     .address-box:focus-within {
       border-color: var(--pulse-red);
-      background: var(--pulse-bg);
+      background: #07080d;
     }
     body[data-glow="on"] .address-box:focus-within {
-      box-shadow: 0 0 0 1px var(--pulse-red), 0 0 12px color-mix(in srgb, var(--pulse-red) 28%, transparent);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--pulse-red) 75%, transparent), 0 0 14px color-mix(in srgb, var(--pulse-red) 24%, transparent);
     }
 
     .address-badge {
       flex: 0 0 auto;
-      padding: 2px 6px;
-      border-radius: 3px;
-      border: 1px solid color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-5));
-      background: color-mix(in srgb, var(--pulse-red) 10%, var(--pulse-steel-2));
-      color: var(--pulse-red-hot);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 22px;
+      min-width: 24px;
+      padding: 0 5px;
+      border-radius: 5px;
+      border: 0;
+      background: transparent;
+      color: var(--pulse-text-muted);
       font-family: var(--pulse-font-mono);
       font-size: 9.5px;
       font-weight: 700;
       letter-spacing: .05em;
-      line-height: 1.25;
+      line-height: 1;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .address-badge svg { display: block; flex: 0 0 auto; }
+    .address-badge svg[hidden],
+    #reload-button svg[hidden] { display: none !important; }
+    .address-badge[hidden] { display: none; }
+    #address-badge[data-scheme="local"] { color: var(--pulse-red); cursor: default; }
+    #address-badge[data-scheme="private"] { color: #c084fc; cursor: default; }
+    #address-badge[data-scheme="https"] { color: #34d399; }
+    #address-badge[data-scheme="http"] { color: #fbbf24; }
+    #address-badge[data-scheme="https"]:hover,
+    #address-badge[data-scheme="http"]:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    @keyframes tabSpin { to { transform: rotate(360deg); } }
+    .tab.is-loading .tab-icon {
+      border-radius: 50%;
+      border: 2px solid color-mix(in srgb, var(--pulse-red) 28%, var(--pulse-steel-5));
+      border-top-color: var(--pulse-red);
+      color: transparent;
+      animation: tabSpin 700ms linear infinite;
+    }
+    .tab.is-loading .tab-icon img { opacity: 0; }
+
+    /* Dedicated compact right-click tab action bar. */
+    #tab-menu-panel {
+      padding: 0 10px;
+      background: var(--pulse-steel-1);
+    }
+    .tab-menu-bar {
+      height: 50px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tab-menu-bar::-webkit-scrollbar { display: none; }
+    .tab-menu-label {
+      flex: 0 1 180px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--pulse-muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      padding-right: 6px;
+      border-right: 1px solid var(--pulse-steel-4);
+    }
+    .tab-menu-bar .action-btn {
+      flex: 0 0 auto;
+      height: 28px;
+      padding: 0 10px;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    .tab-menu-spacer { flex: 1 1 auto; min-width: 8px; }
+
+    /* History search, disclosure wrapper, and day groups. */
+    .drawer-search-wrap {
+      padding: 10px 12px 6px;
+      flex: 0 0 auto;
+    }
+    .drawer-search-wrap input[type="search"] {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 7px;
+      background: rgba(5, 6, 10, 0.55);
+      color: var(--pulse-text);
+      font: 12px/1.2 var(--pulse-font-ui);
+      outline: none;
+    }
+    .drawer-search-wrap input[type="search"]:focus {
+      border-color: var(--pulse-red);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--pulse-red) 45%, transparent);
+    }
+    .history-disclosure-wrap {
+      margin: 0 10px 6px;
+      flex: 0 0 auto;
+      border: 1px solid var(--pulse-steel-4);
+      border-radius: 4px;
+      background: var(--pulse-bg);
+      font-size: 10.5px;
+      color: var(--pulse-muted);
+    }
+    .history-disclosure-wrap > summary {
+      padding: 5px 10px;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--pulse-muted);
+      list-style: none;
+      user-select: none;
+    }
+    .history-disclosure-wrap > summary::-webkit-details-marker { display: none; }
+    .history-disclosure-wrap > summary::before {
+      content: "\25b8";
+      display: inline-block;
+      margin-right: 6px;
+      transition: transform 120ms ease;
+    }
+    .history-disclosure-wrap[open] > summary::before { transform: rotate(90deg); }
+    .history-disclosure-wrap .history-disclosure {
+      margin: 0;
+      padding: 0 10px 8px;
+      border: 0;
+      background: transparent;
+    }
+    .history-group-heading {
+      list-style: none;
+      padding: 10px 4px 2px !important;
+      border: 0 !important;
+      background: transparent !important;
+      border-radius: 0 !important;
+      color: var(--pulse-text-subtle);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .09em;
       text-transform: uppercase;
     }
-    .address-badge[hidden] { display: none; }
-    .address-badge.is-local { color: var(--pulse-red); border-color: color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-5)); }
-    .address-badge.is-https { color: #6ee7b7; border-color: rgba(16, 185, 129, .42); }
-    .address-badge.is-http { color: #fcd34d; border-color: rgba(245, 158, 11, .45); }
+    .history-group-heading:hover {
+      border: 0 !important;
+      background: transparent !important;
+    }
+    .history-row-icon {
+      flex: 0 0 22px;
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--pulse-steel-5);
+      background: var(--pulse-steel-2);
+      color: var(--pulse-red);
+      font: 700 10.5px/1 var(--pulse-font-mono);
+    }
+    .history-row-text {
+      min-width: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .history-row-text .bookmark-url,
+    .history-row-text .bookmark-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-row-time {
+      flex: 0 0 auto;
+      color: var(--pulse-text-subtle);
+      font: 500 10.5px/1.2 var(--pulse-font-mono);
+      margin-left: 6px;
+      white-space: nowrap;
+    }
+
+    /* Full-height Bookmarks Manager drawer. */
+    .bm-folder-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 0 10px 8px;
+      flex: 0 0 auto;
+    }
+    .bm-folder-pill {
+      height: 24px;
+      padding: 0 9px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 999px;
+      background: var(--pulse-steel-2);
+      color: var(--pulse-muted);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .bm-folder-pill[aria-pressed="true"] {
+      border-color: var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 18%, var(--pulse-steel-2));
+      color: var(--pulse-text);
+    }
+    #bookmarks-manager-list {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      list-style: none;
+      margin: 0;
+      padding: 4px 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .bm-manager-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.025);
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    .bm-manager-item:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .bm-manager-open {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px;
+      border: 0;
+      background: transparent;
+      color: var(--pulse-text);
+      text-align: left;
+      cursor: pointer;
+    }
+    .bm-manager-open:hover .bm-manager-title { color: var(--pulse-red-hot); }
+    .bm-manager-icon {
+      flex: 0 0 22px;
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--pulse-steel-5);
+      background: var(--pulse-steel-1);
+      color: var(--pulse-red);
+      font: 700 10.5px/1 var(--pulse-font-mono);
+      overflow: hidden;
+    }
+    .bm-manager-icon img { width: 14px; height: 14px; object-fit: contain; }
+    .bm-manager-meta {
+      min-width: 0;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .bm-manager-title {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bm-manager-host {
+      color: var(--pulse-muted);
+      font: 500 10.5px/1.2 var(--pulse-font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bm-manager-item .action-btn {
+      flex: 0 0 auto;
+      height: 24px;
+      padding: 0 7px;
+      font-size: 10.5px;
+    }
 
     input[type="text"] {
       height: 36px;
@@ -732,11 +1045,11 @@
       flex: 0 0 auto;
       width: auto;
       height: 22px;
-      padding: 0 7px;
-      border: 1px solid var(--pulse-steel-5);
+      padding: 0 8px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
       border-radius: 999px;
-      background: var(--pulse-steel-3);
-      color: var(--pulse-text-muted);
+      background: rgba(255, 255, 255, 0.05);
+      color: #cbd5e1;
       font-family: var(--pulse-font-mono);
       font-size: 10px;
       font-weight: 700;
@@ -744,9 +1057,9 @@
       white-space: nowrap;
     }
     .toolbar .shield-badge[aria-pressed="true"] {
-      border-color: color-mix(in srgb, var(--pulse-red) 55%, var(--pulse-steel-5));
-      color: var(--pulse-text);
-      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-3));
+      border-color: color-mix(in srgb, var(--pulse-red) 45%, rgba(255, 255, 255, 0.08));
+      color: #f8fafc;
+      background: color-mix(in srgb, var(--pulse-red) 14%, rgba(255, 255, 255, 0.04));
     }
     .toolbar .shield-badge:hover,
     .toolbar .shield-badge:focus-visible {
@@ -757,21 +1070,9 @@
     input:hover { border-color: var(--pulse-steel-edge); }
     input:focus { border-color: var(--pulse-red); background: var(--pulse-steel-1); }
 
-    input[type="checkbox"] {
+    input[type="checkbox"]:not([role="switch"]) {
       appearance: auto;
       accent-color: var(--pulse-red);
-    }
-
-    #history-toggle {
-      flex: 0 0 auto;
-      width: 16px;
-      min-width: 16px;
-      height: 16px;
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      font-size: 16px;
     }
 
     .status {
@@ -951,19 +1252,20 @@
     #bookmarks-list li {
       flex: 0 0 auto;
       max-width: 210px;
-      height: 30px;
-      padding: 0 4px 0 6px;
-      border: 1px solid transparent;
-      border-radius: 3px;
+      height: 26px;
+      padding: 0 6px;
+      border: 0;
+      border-radius: 5px;
       background: transparent;
+      color: #cbd5e1;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      transition: background-color 120ms ease, border-color 120ms ease;
+      transition: background-color 120ms ease, color 120ms ease;
     }
     #bookmarks-list li:hover {
-      border-color: color-mix(in srgb, var(--pulse-red) 38%, transparent);
-      background: color-mix(in srgb, var(--pulse-red) 14%, var(--pulse-steel-2));
+      background: rgba(255, 255, 255, 0.07);
+      color: #f8fafc;
     }
     #bookmarks-list .bookmark-open {
       height: 100%;
@@ -989,15 +1291,17 @@
       display: none;
     }
     #bookmarks-list .bookmark-remove-item {
+      display: none;
+      align-items: center;
+      justify-content: center;
       width: 18px;
       height: 18px;
       font-size: 13px;
-      opacity: 0;
-      transition: opacity 110ms ease;
     }
     #bookmarks-list li:hover .bookmark-remove-item,
+    #bookmarks-list li:focus-within .bookmark-remove-item,
     #bookmarks-list .bookmark-remove-item:focus-visible {
-      opacity: 1;
+      display: inline-flex;
     }
     #bookmarks-empty {
       order: 1;
@@ -1068,9 +1372,9 @@
       flex-direction: column;
     }
     #history-list .bookmark-open {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 2px;
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
     }
     .bookmark-open:hover, .bookmark-open:focus-visible { background: var(--pulse-steel-4); }
 
@@ -1854,6 +2158,256 @@
       font-size: 10.5px;
     }
 
+    /* Bookmark save/edit bar (compact 52px slot in Top mode). */
+    #bookmark-save-panel {
+      height: 52px;
+      min-height: 52px;
+      justify-content: center;
+      padding: 0 12px;
+      background: var(--pulse-steel-1);
+      border-bottom: 1px solid var(--pulse-steel-4);
+    }
+    .bookmark-save-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+    }
+    .bookmark-save-label {
+      flex: 0 0 auto;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--pulse-red-hot);
+      white-space: nowrap;
+      letter-spacing: 0.01em;
+    }
+    #bookmark-save-title {
+      flex: 1 1 200px;
+      min-width: 110px;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 12.5px;
+      border-radius: 3px;
+      background: var(--pulse-bg);
+      border: 1px solid var(--pulse-steel-5);
+      color: var(--pulse-text);
+    }
+    #bookmark-save-folder {
+      flex: 0 1 160px;
+      min-width: 96px;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 12px;
+      border-radius: 3px;
+      background: var(--pulse-bg);
+      border: 1px solid var(--pulse-steel-5);
+      color: var(--pulse-text);
+    }
+    #bookmark-save-title:focus,
+    #bookmark-save-folder:focus {
+      outline: none;
+      border-color: var(--pulse-red);
+      box-shadow: 0 0 0 1px var(--pulse-red);
+    }
+    #bookmark-save-close {
+      width: 28px;
+      height: 28px;
+      flex: 0 0 auto;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--pulse-text-muted);
+      cursor: pointer;
+    }
+    #bookmark-save-close:hover {
+      background: var(--pulse-steel-3);
+      color: var(--pulse-text);
+      border-color: var(--pulse-steel-5);
+    }
+    body[data-layout="sidebar"] #bookmark-save-panel {
+      height: auto;
+      min-height: 0;
+      padding: 10px 8px;
+    }
+    body[data-layout="sidebar"] .bookmark-save-bar {
+      flex-wrap: wrap;
+    }
+    body[data-layout="sidebar"] #bookmark-save-title,
+    body[data-layout="sidebar"] #bookmark-save-folder {
+      flex: 1 0 100%;
+    }
+
+    /* Right-side slide-in resizable drawer (`pulse://localhost/drawer`). */
+    .drawer-resizer {
+      display: none;
+    }
+    @keyframes drawerSlideIn {
+      from {
+        opacity: 0.25;
+        transform: translateX(48px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+    body[data-surface="drawer"] {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      background: var(--pulse-steel-1);
+    }
+    body[data-surface="drawer"] .sidebar-titlebar,
+    body[data-surface="drawer"] .tabstrip,
+    body[data-surface="drawer"] .toolbar,
+    body[data-surface="drawer"] #bookmarks-panel,
+    body[data-surface="drawer"] #bookmark-save-panel,
+    body[data-surface="drawer"] #tab-menu-panel,
+    body[data-surface="drawer"] #omnibox-panel,
+    body[data-surface="drawer"] #command-panel,
+    body[data-surface="drawer"] #find-panel {
+      display: none !important;
+    }
+    body[data-surface="drawer"] .drawer-resizer {
+      display: flex;
+      flex: 0 0 7px;
+      width: 7px;
+      align-items: center;
+      justify-content: center;
+      cursor: ew-resize;
+      touch-action: none;
+      user-select: none;
+      background: var(--pulse-steel-1);
+      border-left: 1px solid var(--pulse-steel-4);
+      position: relative;
+      z-index: 5;
+    }
+    body[data-surface="drawer"] .drawer-resizer::after {
+      content: "";
+      width: 3px;
+      height: 38px;
+      border-radius: 999px;
+      background: var(--pulse-steel-5);
+      transition: background 120ms ease, box-shadow 120ms ease;
+    }
+    body[data-surface="drawer"] .drawer-resizer:hover::after,
+    body[data-surface="drawer"] .drawer-resizer:focus-visible::after,
+    body[data-surface="drawer"] .drawer-resizer.is-dragging::after {
+      background: var(--pulse-red);
+      box-shadow: 0 0 8px color-mix(in srgb, var(--pulse-red) 70%, transparent);
+    }
+    body[data-surface="drawer"] .drawer-resizer:focus-visible {
+      outline: none;
+    }
+    body[data-surface="drawer"] .panel {
+      flex: 1 1 auto;
+      height: 100vh;
+      max-height: 100vh;
+      min-width: 0;
+      border-top: 0;
+      border-bottom: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--pulse-steel-1);
+    }
+    body[data-surface="drawer"] .panel[hidden] {
+      display: none !important;
+    }
+    body[data-surface="drawer"] .panel.is-drawer-enter {
+      animation: drawerSlideIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    body[data-surface="drawer"] #history-list,
+    body[data-surface="drawer"] #downloads-list {
+      flex: 1 1 auto;
+      max-height: none;
+      overflow-y: auto;
+      padding: 8px 10px;
+      gap: 6px;
+      display: flex;
+      flex-direction: column;
+    }
+    body[data-surface="drawer"] .panel-header {
+      min-height: 46px;
+      padding: 10px 14px;
+      background: linear-gradient(180deg, var(--pulse-steel-2), var(--pulse-steel-1));
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    body[data-surface="drawer"] #history-list li {
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      background: rgba(255, 255, 255, 0.025);
+    }
+    body[data-surface="drawer"] #history-list li:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    body[data-surface="drawer"] .history-toggle input[type="checkbox"] {
+      flex: 0 0 32px;
+      margin: 0;
+    }
+    body[data-surface="drawer"] #history-panel .history-disclosure {
+      margin: 0 10px 6px;
+      padding: 6px 10px;
+      font-size: 10.5px;
+      line-height: 1.35;
+      border-radius: 4px;
+      border: 1px solid var(--pulse-steel-4);
+      background: var(--pulse-bg);
+    }
+    body[data-surface="drawer"] #customize-panel .panel-header {
+      align-items: flex-start;
+      padding: 8px 10px;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+    body[data-surface="drawer"] .customize-tabs {
+      flex: 1 1 auto;
+      flex-wrap: wrap;
+      overflow-x: visible;
+      gap: 4px;
+    }
+    body[data-surface="drawer"] .panel-header .customize-tab {
+      height: 24px;
+      padding: 0 6px;
+      font-size: 10px;
+      white-space: nowrap;
+    }
+    body[data-surface="drawer"] #customize-panel[data-drawer-tab="all"] .customize-pane {
+      display: grid !important;
+      flex: 0 0 auto;
+      overflow-y: visible;
+      padding-bottom: 4px;
+    }
+    body[data-surface="drawer"] #customize-panel[data-drawer-tab="all"] {
+      overflow-y: auto;
+    }
+    body[data-surface="drawer"] .customize-pane {
+      grid-template-columns: 1fr;
+      align-content: start;
+      overflow-y: auto;
+      flex: 1 1 auto;
+      max-height: none;
+      padding: 10px 12px;
+      gap: 10px;
+    }
+    body[data-surface="drawer"] .customize-section {
+      flex: 0 0 auto;
+      justify-content: flex-start;
+      gap: 12px;
+    }
+    body[data-surface="drawer"] .preset-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    body[data-surface="drawer"] .perm-grid {
+      grid-template-columns: 1fr;
+    }
+
     /* Compact desktop width; native minimum width is 560px. Keep 38/48/52/220 heights. */
     @media (max-width: 560px) {
       body { font-size: 13px; }
@@ -1950,6 +2504,7 @@
   </style>
 </head>
 <body>
+  <div class="drawer-resizer" id="drawer-resizer" role="separator" aria-orientation="vertical" aria-label="Resize side panel" title="Drag to resize (double-click to reset)" tabindex="0"></div>
   <div class="sidebar-titlebar" id="sidebar-titlebar">
     <span class="brand" aria-label="Pulse Browser"><svg class="brand-logo" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-text">PULSE</span></span>
     <div class="titlebar-drag" data-win-drag="true" aria-hidden="true"></div>
@@ -1972,12 +2527,17 @@
     </div>
   </nav>
   <div class="toolbar">
-    <button type="button" data-action="back" aria-label="Go back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg></button>
-    <button type="button" data-action="forward" aria-label="Go forward" title="Forward (Alt+Right)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg></button>
-    <button type="button" data-action="reload" aria-label="Reload" title="Reload (Ctrl+R)"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9L16 8"/><path d="M16 4v4h-4"/></svg></button>
+    <button type="button" id="back-button" data-action="back" aria-label="Go back" title="Back (Alt+Left)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 5l-5 5 5 5"/></svg></button>
+    <button type="button" id="forward-button" data-action="forward" aria-label="Go forward" title="Forward (Alt+Right)"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 5l5 5-5 5"/></svg></button>
+    <button type="button" id="reload-button" data-action="reload" aria-label="Reload" title="Reload (Ctrl+R)"><svg data-reload-icon="reload" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 10a5.5 5.5 0 1 1-1.6-3.9L16 8"/><path d="M16 4v4h-4"/></svg><svg data-reload-icon="stop" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true" hidden><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></svg></button>
     <form id="address-form">
       <div class="address-box">
-        <span class="address-badge is-local" id="address-badge" aria-hidden="true">LOCAL</span>
+        <button type="button" class="address-badge is-local" id="address-badge" data-scheme="local" aria-label="Local start page" title="Pulse offline local page">
+          <svg data-badge-icon="private" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="#c084fc" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M10 2.5L16.5 5v4.5c0 4-2.8 7-6.5 8-3.7-1-6.5-4-6.5-8V5L10 2.5z"/><circle cx="10" cy="9.5" r="1.7"/></svg>
+          <svg data-badge-icon="local" viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="var(--pulse-red)" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5L17.5 10L10 17.5L2.5 10Z"/></svg>
+          <svg data-badge-icon="https" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><rect x="4.5" y="9" width="11" height="8" rx="1.8"/><path d="M6.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9"/></svg>
+          <svg data-badge-icon="http" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M10 3L17.5 16.5h-15L10 3z"/><path d="M10 8v4M10 14.3h.01"/></svg>
+        </button>
         <svg class="address-search-icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
         <input id="address" type="text" aria-label="Search or enter address" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
         <button type="button" class="zoom-badge" id="zoom-badge" aria-label="Reset page zoom" title="Reset zoom (Ctrl+0)" hidden>100%</button>
@@ -1998,6 +2558,7 @@
     <div class="panel-header">
       <h2>Bookmarks</h2>
       <span>
+        <button type="button" class="header-action" id="bookmarks-manage-btn" aria-label="Open bookmarks manager" title="Bookmarks manager (Ctrl+Shift+O)">Manage</button>
         <button type="button" id="bookmark-add" aria-label="Add current page to bookmarks" title="Add current page" aria-pressed="false">&#9734;</button>
         <button type="button" id="bookmark-remove" aria-label="Remove current page from bookmarks" title="Remove current page" hidden>&#9733;</button>
         <button type="button" id="bookmarks-close" aria-label="Close bookmarks" title="Close bookmarks">&#10005;</button>
@@ -2007,8 +2568,48 @@
     <ul id="bookmarks-list" aria-label="Bookmarks"></ul>
     <p class="empty" id="bookmarks-empty">No bookmarks &#8212; click &#9734; in the address bar to save a page</p>
   </nav>
+  <nav class="panel" id="bookmark-save-panel" aria-label="Save bookmark" hidden>
+    <div class="bookmark-save-bar">
+      <span class="bookmark-save-label" id="bookmark-save-label">&#9733; Bookmark saved</span>
+      <input id="bookmark-save-title" type="text" aria-label="Bookmark title" placeholder="Bookmark title" maxlength="120" autocomplete="off">
+      <input id="bookmark-save-folder" type="text" list="bookmark-folder-suggestions" aria-label="Bookmark folder" placeholder="Folder (optional)" maxlength="60" autocomplete="off">
+      <datalist id="bookmark-folder-suggestions"></datalist>
+      <button type="button" class="action-btn action-btn-accent" id="bookmark-save-done">Done</button>
+      <button type="button" class="action-btn" id="bookmark-save-remove">Remove</button>
+      <button type="button" id="bookmark-save-close" aria-label="Close bookmark editor" title="Close">&#10005;</button>
+    </div>
+  </nav>
+  <nav class="panel" id="tab-menu-panel" aria-label="Tab actions" hidden>
+    <div class="tab-menu-bar">
+      <span class="tab-menu-label" id="tab-menu-title">Tab actions</span>
+      <button type="button" class="action-btn" id="tab-menu-reload">Reload</button>
+      <button type="button" class="action-btn" id="tab-menu-duplicate">Duplicate</button>
+      <button type="button" class="action-btn" id="tab-menu-pin">Pin</button>
+      <button type="button" class="action-btn" id="tab-menu-mute">Mute</button>
+      <button type="button" class="action-btn" id="tab-menu-sleep">Sleep</button>
+      <button type="button" class="action-btn" id="tab-menu-close-others">Close others</button>
+      <button type="button" class="action-btn" id="tab-menu-reopen">Reopen closed</button>
+      <button type="button" class="action-btn" id="tab-menu-close-tab">Close</button>
+      <span class="tab-menu-spacer" aria-hidden="true"></span>
+      <button type="button" id="tab-menu-close" aria-label="Close tab menu" title="Close tab menu (Esc)">&#10005;</button>
+    </div>
+  </nav>
   <nav class="panel" id="omnibox-panel" aria-label="Address suggestions" hidden>
     <ul id="omnibox-list" role="listbox" aria-label="Address suggestions"></ul>
+  </nav>
+  <nav class="panel" id="bookmarks-manager-panel" aria-label="Bookmarks manager" hidden>
+    <div class="panel-header">
+      <h2>Bookmarks</h2>
+      <span>
+        <button type="button" id="bookmarks-manager-close" aria-label="Close bookmarks manager" title="Close bookmarks manager">&#10005;</button>
+      </span>
+    </div>
+    <div class="drawer-search-wrap">
+      <input id="bookmarks-manager-search" type="search" aria-label="Search bookmarks" placeholder="Search bookmarks..." autocomplete="off" spellcheck="false">
+    </div>
+    <div class="bm-folder-pills" id="bookmarks-manager-folders" role="group" aria-label="Bookmark folders"></div>
+    <ul id="bookmarks-manager-list" aria-label="Saved bookmarks"></ul>
+    <p class="empty" id="bookmarks-manager-empty">No matching bookmarks</p>
   </nav>
   <nav class="panel" id="history-panel" aria-label="History" hidden>
     <div class="panel-header">
@@ -2018,17 +2619,23 @@
         <button type="button" id="history-close" aria-label="Close history" title="Close history">&#10005;</button>
       </span>
     </div>
+    <div class="drawer-search-wrap">
+      <input id="history-search" type="search" aria-label="Search history" placeholder="Search history..." autocomplete="off" spellcheck="false">
+    </div>
     <p class="history-safety-panel" id="history-safety-panel" role="status" aria-live="polite" hidden></p>
     <label class="history-toggle">
       <input type="checkbox" id="history-toggle" role="switch" aria-checked="false" aria-label="Remember history (opt-in)">
       Remember history (opt-in; session default off)
     </label>
-    <p class="history-disclosure">When enabled, successful <code>http</code>/<code>https</code> visits store <strong>normalized URL incl. query locally</strong> at <code>%LOCALAPPDATA%\Pulse Browser\history.json</code>, fragment removed, + timestamp. Queries may contain sensitive data. <strong>Not private mode</strong>; WebView2 separately stores cookies/cache/site data in <code>%LOCALAPPDATA%\Pulse Browser\WebView2</code>. Default OFF each launch. Delete entry/all. Disabling stops future recording; does not delete WebView2.</p>
+    <details class="history-disclosure-wrap">
+      <summary>Privacy &amp; storage details</summary>
+      <p class="history-disclosure">When enabled, successful <code>http</code>/<code>https</code> visits store <strong>normalized URL incl. query locally</strong> at <code>%LOCALAPPDATA%\Pulse Browser\history.json</code>, fragment removed, + timestamp. Queries may contain sensitive data. <strong>Not private mode</strong>; WebView2 separately stores cookies/cache/site data in <code>%LOCALAPPDATA%\Pulse Browser\WebView2</code>. Default OFF each launch. Delete entry/all. Disabling stops future recording; does not delete WebView2.</p>
+    </details>
     <p class="bookmarks-error" id="history-error" role="alert" hidden></p>
     <ul id="history-list" aria-label="History"></ul>
     <p class="empty" id="history-empty">No history</p>
   </nav>
-  <nav class="panel" id="customize-panel" aria-label="Customize and Performance" hidden>
+  <nav class="panel" id="customize-panel" data-drawer-tab="all" aria-label="Customize and Performance" hidden>
     <div class="panel-header">
       <div class="customize-tabs" role="tablist" aria-label="Settings sections">
         <button type="button" class="customize-tab" data-customize-tab="theme" role="tab" aria-selected="true">Theme</button>
@@ -2114,7 +2721,7 @@
         </div>
         <div class="customize-row">
           <button type="button" class="action-btn" id="shield-update">Update uBlock lists</button>
-          <span class="customize-hint">Official uBlock Origin + EasyList + Overlays cached locally</span>
+          <span class="customize-hint">Auto-updates silently (uBlock + EasyList + Spanish + AdGuard)</span>
         </div>
       </section>
     </div>
@@ -2194,6 +2801,9 @@
           <p class="customize-hint">Imports validated bookmarks only. Cookies and passwords are never read.</p>
         </div>
         <div class="customize-row" id="importer-row" aria-label="Import bookmarks"></div>
+        <div class="customize-row">
+          <button type="button" class="action-btn" id="import-html">Import bookmarks.html (Firefox / any)</button>
+        </div>
       </section>
     </div>
   </nav>
@@ -2234,7 +2844,21 @@
     (() => {
       'use strict';
 
+      const isDrawerSurface = Boolean(window.location && window.location.pathname === '/drawer');
+      if (document.body && document.body.dataset) {
+        document.body.dataset.surface = isDrawerSurface ? 'drawer' : 'chrome';
+      }
+
       const tabItems = document.getElementById('tab-items');
+      const drawerResizer = document.getElementById('drawer-resizer');
+      const bookmarkSavePanel = document.getElementById('bookmark-save-panel');
+      const bookmarkSaveLabel = document.getElementById('bookmark-save-label');
+      const bookmarkSaveTitle = document.getElementById('bookmark-save-title');
+      const bookmarkSaveFolder = document.getElementById('bookmark-save-folder');
+      const bookmarkFolderSuggestions = document.getElementById('bookmark-folder-suggestions');
+      const bookmarkSaveDone = document.getElementById('bookmark-save-done');
+      const bookmarkSaveRemove = document.getElementById('bookmark-save-remove');
+      const bookmarkSaveClose = document.getElementById('bookmark-save-close');
       const newTab = document.getElementById('new-tab');
       const form = document.getElementById('address-form');
       const address = document.getElementById('address');
@@ -2244,11 +2868,31 @@
       const bookmarksClose = document.getElementById('bookmarks-close');
       const bookmarkAdd = document.getElementById('bookmark-add');
       const bookmarkRemove = document.getElementById('bookmark-remove');
+      const bookmarksManageBtn = document.getElementById('bookmarks-manage-btn');
       const bookmarksList = document.getElementById('bookmarks-list');
       const bookmarksEmpty = document.getElementById('bookmarks-empty');
       const bookmarksError = document.getElementById('bookmarks-error');
+      const bookmarksManagerPanel = document.getElementById('bookmarks-manager-panel');
+      const bookmarksManagerClose = document.getElementById('bookmarks-manager-close');
+      const bookmarksManagerSearch = document.getElementById('bookmarks-manager-search');
+      const bookmarksManagerFolders = document.getElementById('bookmarks-manager-folders');
+      const bookmarksManagerList = document.getElementById('bookmarks-manager-list');
+      const bookmarksManagerEmpty = document.getElementById('bookmarks-manager-empty');
+      const tabMenuPanel = document.getElementById('tab-menu-panel');
+      const tabMenuTitle = document.getElementById('tab-menu-title');
+      const tabMenuReload = document.getElementById('tab-menu-reload');
+      const tabMenuDuplicate = document.getElementById('tab-menu-duplicate');
+      const tabMenuPin = document.getElementById('tab-menu-pin');
+      const tabMenuMute = document.getElementById('tab-menu-mute');
+      const tabMenuSleep = document.getElementById('tab-menu-sleep');
+      const tabMenuCloseOthers = document.getElementById('tab-menu-close-others');
+      const tabMenuReopen = document.getElementById('tab-menu-reopen');
+      const tabMenuCloseTab = document.getElementById('tab-menu-close-tab');
+      const tabMenuClose = document.getElementById('tab-menu-close');
+      const reloadButton = document.getElementById('reload-button');
       const historyButton = document.getElementById('history-button');
       const historyPanel = document.getElementById('history-panel');
+      const historySearch = document.getElementById('history-search');
       const historyClose = document.getElementById('history-close');
       const historyClear = document.getElementById('history-clear');
       const historyToggle = document.getElementById('history-toggle');
@@ -2287,6 +2931,7 @@
       const clearExitToggle = document.getElementById('clear-exit-toggle');
       const clearSiteData = document.getElementById('clear-site-data');
       const importerRow = document.getElementById('importer-row');
+      const importHtmlBtn = document.getElementById('import-html');
       const addressBookmark = document.getElementById('address-bookmark');
       const addressBadge = document.getElementById('address-badge');
       const commandTrigger = document.getElementById('command-trigger');
@@ -2322,6 +2967,9 @@
       let savedHistory = [];
       let activeBookmarkFolder = '';
       let editingBookmarkUrl = '';
+      let bookmarkSaveUrl = '';
+      let activeDrawer = '';
+      let currentDrawerWidth = 360;
       let omniboxResults = [];
       let omniboxIndex = 0;
       let currentPrefs = {
@@ -2397,29 +3045,43 @@
       const updateAddressBadge = url => {
         if (!addressBadge) return;
         const active = activeTab();
+        let scheme = '';
+        let label = '';
+        let title = '';
         if (active && active.private) {
-          addressBadge.hidden = false;
-          addressBadge.textContent = 'PRIVATE';
-          addressBadge.className = 'address-badge is-private';
+          scheme = 'private';
+          label = 'Private tab';
+          title = 'Private tab — history and cookies are isolated';
+        } else if (isStartUrl(url)) {
+          scheme = 'local';
+          label = 'Local start page';
+          title = 'Pulse offline local page';
+        } else if (url.startsWith('https://')) {
+          scheme = 'https';
+          label = 'Connection is secure (HTTPS) — click for site permissions';
+          title = 'Secure HTTPS connection — click to view site permissions';
+        } else if (url.startsWith('http://')) {
+          scheme = 'http';
+          label = 'Connection is not secure (HTTP) — click for site permissions';
+          title = 'Unencrypted HTTP connection — click to view site permissions';
+        }
+        if (!scheme) {
+          addressBadge.hidden = true;
+          addressBadge.dataset.scheme = '';
+          addressBadge.className = 'address-badge';
           return;
         }
-        if (isStartUrl(url)) {
-          addressBadge.hidden = false;
-          addressBadge.textContent = 'LOCAL';
-          addressBadge.className = 'address-badge is-local';
-        } else if (url.startsWith('https://')) {
-          addressBadge.hidden = false;
-          addressBadge.textContent = 'HTTPS';
-          addressBadge.className = 'address-badge is-https';
-        } else if (url.startsWith('http://')) {
-          addressBadge.hidden = false;
-          addressBadge.textContent = 'HTTP';
-          addressBadge.className = 'address-badge is-http';
-        } else {
-          addressBadge.hidden = true;
-          addressBadge.textContent = '';
-          addressBadge.className = 'address-badge';
-        }
+        addressBadge.hidden = false;
+        addressBadge.dataset.scheme = scheme;
+        addressBadge.className = `address-badge is-${scheme}`;
+        addressBadge.setAttribute('aria-label', label);
+        addressBadge.title = title;
+        addressBadge.querySelectorAll?.('[data-badge-icon]').forEach(svg => {
+          const hide = svg.dataset.badgeIcon !== scheme;
+          svg.hidden = hide;
+          if (hide) svg.setAttribute?.('hidden', '');
+          else svg.removeAttribute?.('hidden');
+        });
       };
 
       const activeTab = () => tabs.find(tab => tab.active) || null;
@@ -2432,6 +3094,10 @@
       };
 
       const closeActive = () => {
+        if (isDrawerSurface) {
+          send('tab.close_active', '');
+          return;
+        }
         const tab = activeTab();
         if (tab) send('close', String(tab.id));
       };
@@ -2518,7 +3184,16 @@
         item.addEventListener('contextmenu', event => {
           event.preventDefault();
           contextTabId = id;
-          setOpenPanel('command');
+          if (tabMenuTitle) tabMenuTitle.textContent = name;
+          if (tabMenuPin) tabMenuPin.textContent = pinned ? 'Unpin' : 'Pin';
+          if (tabMenuMute) tabMenuMute.textContent = tab.muted ? 'Unmute' : 'Mute';
+          if (tabMenuCloseTab) {
+            tabMenuCloseTab.disabled = pinned || tabs.length === 1;
+          }
+          if (tabMenuCloseOthers) {
+            tabMenuCloseOthers.disabled = tabs.length <= 1;
+          }
+          setOpenPanel('tab-menu');
         });
         item.addEventListener('dragstart', event => {
           draggedTabId = id;
@@ -2609,12 +3284,24 @@
         if (force) dirty = false;
         // A focused but untouched field must still follow navigation, otherwise
         // it would keep showing the previous origin. Only real edits win.
-        if (!dirty) address.value = next;
+        if (!dirty) address.value = isStartUrl(next) ? '' : next;
       };
 
+      let activeLoading = false;
       window.setLoading = value => {
-        if (!loadBar) return;
-        loadBar.dataset.loading = value ? 'true' : 'false';
+        activeLoading = !!value;
+        if (loadBar) loadBar.dataset.loading = activeLoading ? 'true' : 'false';
+        if (reloadButton) {
+          reloadButton.dataset.action = activeLoading ? 'stop' : 'reload';
+          reloadButton.setAttribute('aria-label', activeLoading ? 'Stop loading' : 'Reload');
+          reloadButton.title = activeLoading ? 'Stop loading' : 'Reload (Ctrl+R)';
+          reloadButton.querySelectorAll?.('[data-reload-icon]').forEach(svg => {
+            const hide = svg.dataset.reloadIcon !== (activeLoading ? 'stop' : 'reload');
+            svg.hidden = hide;
+            if (hide) svg.setAttribute?.('hidden', '');
+            else svg.removeAttribute?.('hidden');
+          });
+        }
       };
 
       window.setZoom = percent => {
@@ -2655,16 +3342,20 @@
         address.select();
       };
 
-      // Bookmarks, history, customize, command palette, find, downloads, and omnibox share
-      // one native panel slot. Bookmarks bar & find use compact 52px height in top mode.
+      // Bookmarks, bookmark-save, history, customize, command palette, find, downloads, and
+      // omnibox share one native panel slot on Chrome. In Top mode, history/downloads/customize
+      // open inside the right-side slide-in drawer WebView.
       let openPanel = '';
       const panelOpen = () => openPanel !== '';
+      const isDrawerPanelName = which => which === 'history' || which === 'downloads' || which === 'bookmarks' || which === 'customize';
+      const usesRightDrawer = which => !isDrawerSurface && (which === 'history' || which === 'downloads' || which === 'customize') && currentPrefs.layout !== 'sidebar';
       const panelModeFor = which => {
         if (!which) return 'closed';
         if (which === 'bookmarks') {
           const pinnedBar = document.body && document.body.dataset && document.body.dataset.layout === 'top' && document.body.dataset.bookmarksBar === 'on';
           return pinnedBar ? 'closed' : 'compact';
         }
+        if (which === 'bookmark-save' || which === 'tab-menu') return 'compact';
         return which === 'find' ? 'compact' : 'open';
       };
       const panelElements = which => {
@@ -2673,6 +3364,8 @@
         if (which === 'command') return { panel: commandPanel, button: commandTrigger };
         if (which === 'find') return { panel: findPanel, button: address };
         if (which === 'omnibox') return { panel: omniboxPanel, button: address };
+        if (which === 'bookmark-save') return { panel: bookmarkSavePanel, button: addressBookmark || bookmarksButton };
+        if (which === 'tab-menu') return { panel: tabMenuPanel, button: tabItems };
         if (which === 'downloads') return { panel: downloadsPanel, button: downloadsButton || customizeButton };
         return { panel: bookmarksPanel, button: bookmarksButton };
       };
@@ -2680,9 +3373,50 @@
       const renderCommandPalette = () => {};
       let commandRenderer = renderCommandPalette;
 
+      const updateDrawerButtonAria = () => {
+        if (isDrawerSurface) return;
+        historyButton.setAttribute('aria-expanded', String(activeDrawer === 'history' || openPanel === 'history'));
+        customizeButton.setAttribute('aria-expanded', String(activeDrawer === 'customize' || openPanel === 'customize'));
+        if (downloadsButton) {
+          downloadsButton.setAttribute('aria-expanded', String(activeDrawer === 'downloads' || openPanel === 'downloads'));
+        }
+      };
+
+      window.syncDrawerState = which => {
+        activeDrawer = isDrawerPanelName(which) ? which : '';
+        updateDrawerButtonAria();
+      };
+
+      window.setDrawerPanel = (which, width) => {
+        if (typeof width === 'number' && width >= 260) {
+          currentDrawerWidth = width;
+        }
+        const target = isDrawerPanelName(which) ? which : '';
+        activeDrawer = target;
+        const map = {
+          history: historyPanel,
+          downloads: downloadsPanel,
+          bookmarks: bookmarksManagerPanel,
+          customize: customizePanel
+        };
+        for (const [name, el] of Object.entries(map)) {
+          if (!el) continue;
+          const show = name === target;
+          el.hidden = !show;
+          if (show) {
+            el.classList?.remove?.('is-drawer-enter');
+            void el.offsetWidth;
+            el.classList?.add?.('is-drawer-enter');
+          } else {
+            el.classList?.remove?.('is-drawer-enter');
+          }
+        }
+        if (target === 'bookmarks') renderBookmarksManager();
+      };
+
       const setOpenPanel = which => {
         const next =
-          (which === 'bookmarks' || which === 'history' || which === 'customize' ||
+          (which === 'bookmarks' || which === 'bookmark-save' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
            which === 'command' || which === 'find' || which === 'downloads' || which === 'omnibox')
             ? which
             : '';
@@ -2699,23 +3433,23 @@
             else leaving.button.focus();
           }
         }
-        if (next !== 'command') {
+        if (next !== 'command' && next !== 'tab-menu') {
           contextTabId = null;
         }
         openPanel = next;
 
         bookmarksPanel.hidden = next !== 'bookmarks';
         bookmarksButton.setAttribute('aria-expanded', String(next === 'bookmarks'));
+        if (bookmarkSavePanel) bookmarkSavePanel.hidden = next !== 'bookmark-save';
+        if (tabMenuPanel) tabMenuPanel.hidden = next !== 'tab-menu';
         historyPanel.hidden = next !== 'history';
-        historyButton.setAttribute('aria-expanded', String(next === 'history'));
         customizePanel.hidden = next !== 'customize';
-        customizeButton.setAttribute('aria-expanded', String(next === 'customize'));
         commandPanel.hidden = next !== 'command';
         commandTrigger.setAttribute('aria-expanded', String(next === 'command'));
         findPanel.hidden = next !== 'find';
         downloadsPanel.hidden = next !== 'downloads';
         if (omniboxPanel) omniboxPanel.hidden = next !== 'omnibox';
-        if (downloadsButton) downloadsButton.setAttribute('aria-expanded', String(next === 'downloads'));
+        updateDrawerButtonAria();
 
         if (next === 'command') {
           commandInput.value = '';
@@ -2735,7 +3469,28 @@
         }
       };
 
-      const togglePanel = which => setOpenPanel(openPanel === which ? '' : which);
+      const togglePanel = which => {
+        if (isDrawerSurface) {
+          if (isDrawerPanelName(which)) {
+            const next = activeDrawer === which ? '' : which;
+            activeDrawer = next;
+            send('drawer.set', next);
+          } else {
+            send('chrome.toggle_panel', which);
+          }
+          return;
+        }
+        if (usesRightDrawer(which)) {
+          const next = activeDrawer === which ? '' : which;
+          if (openPanel) setOpenPanel('');
+          activeDrawer = next;
+          updateDrawerButtonAria();
+          playUiSound('panel');
+          send('drawer.set', next);
+          return;
+        }
+        setOpenPanel(openPanel === which ? '' : which);
+      };
       window.togglePanelFromNative = which => togglePanel(which);
 
       // Native emits `window.setBookmarks(array)`. Safe DOM only: no innerHTML.
@@ -2772,6 +3527,22 @@
           activeBookmarkFolder = '';
         }
 
+        const makeFolderIcon = () => {
+          if (typeof document.createElementNS !== 'function') return null;
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('viewBox', '0 0 20 20');
+          svg.setAttribute('width', '13');
+          svg.setAttribute('height', '13');
+          svg.setAttribute('fill', 'none');
+          svg.setAttribute('stroke', 'currentColor');
+          svg.setAttribute('stroke-width', '1.6');
+          svg.setAttribute('stroke-linejoin', 'round');
+          svg.setAttribute('aria-hidden', 'true');
+          const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          p.setAttribute('d', 'M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.7 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9z');
+          svg.append(p);
+          return svg;
+        };
         const nodes = [];
         if (activeBookmarkFolder) {
           const back = document.createElement('button');
@@ -2788,7 +3559,14 @@
             const fbtn = document.createElement('button');
             fbtn.type = 'button';
             fbtn.className = 'bookmark-folder-chip';
-            fbtn.textContent = `\ud83d\udcc1 ${fname}`;
+            const ficon = makeFolderIcon();
+            if (ficon) {
+              const flabel = document.createElement('span');
+              flabel.textContent = fname;
+              fbtn.append(ficon, flabel);
+            } else {
+              fbtn.textContent = fname;
+            }
             fbtn.addEventListener('click', () => {
               activeBookmarkFolder = fname;
               renderBookmarks(savedBookmarks);
@@ -2909,7 +3687,183 @@
         bookmarksList.replaceChildren(...nodes);
         bookmarksEmpty.hidden = items.length !== 0;
         restoreBookmarkFocus(snapshot);
+        renderBookmarksManager();
       };
+      let managerBookmarkFolder = '';
+      let managerBookmarkQuery = '';
+      let managerEditingUrl = '';
+      const renderBookmarksManager = () => {
+        if (!bookmarksManagerList || !bookmarksManagerFolders || !bookmarksManagerEmpty) return;
+        const items = Array.isArray(savedBookmarks) ? savedBookmarks : [];
+        const folderNames = Array.from(new Set(
+          items
+            .map(item => (item && typeof item.folder === 'string' ? item.folder.trim() : ''))
+            .filter(Boolean)
+        ));
+        if (managerBookmarkFolder && !folderNames.includes(managerBookmarkFolder)) {
+          managerBookmarkFolder = '';
+        }
+        const pills = [];
+        const makePill = (label, value) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'bm-folder-pill';
+          btn.textContent = label;
+          btn.setAttribute('aria-pressed', String(managerBookmarkFolder === value));
+          btn.addEventListener('click', () => {
+            managerBookmarkFolder = value;
+            renderBookmarksManager();
+          });
+          return btn;
+        };
+        pills.push(makePill('All', ''));
+        for (const fname of folderNames) pills.push(makePill(fname, fname));
+        bookmarksManagerFolders.replaceChildren(...pills);
+
+        const q = managerBookmarkQuery.trim().toLowerCase();
+        const filtered = items.filter(item => {
+          if (!item || !item.url) return false;
+          const folder = typeof item.folder === 'string' ? item.folder.trim() : '';
+          if (managerBookmarkFolder && folder !== managerBookmarkFolder) return false;
+          if (!q) return true;
+          const hay = `${item.title || ''} ${item.url || ''} ${folder}`.toLowerCase();
+          return hay.includes(q);
+        });
+        const rows = filtered.map(item => {
+          const itemUrl = String(item.url || '').trim();
+          const itemTitle = String(item.title || tabLabel(itemUrl)).trim();
+          const itemFolder = typeof item.folder === 'string' ? item.folder.trim() : '';
+          const host = tabLabel(itemUrl);
+          const li = document.createElement('li');
+          li.className = 'bm-manager-item';
+
+          if (managerEditingUrl === itemUrl) {
+            const formWrap = document.createElement('div');
+            formWrap.className = 'bookmark-inline-edit';
+            const titleIn = document.createElement('input');
+            titleIn.type = 'text';
+            titleIn.value = itemTitle;
+            titleIn.placeholder = 'Title';
+            titleIn.setAttribute('aria-label', 'Bookmark title');
+            const folderIn = document.createElement('input');
+            folderIn.type = 'text';
+            folderIn.value = itemFolder;
+            folderIn.placeholder = 'Folder (optional)';
+            folderIn.setAttribute('aria-label', 'Bookmark folder');
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'action-btn action-btn-accent';
+            saveBtn.textContent = 'Save';
+            saveBtn.addEventListener('click', () => {
+              managerEditingUrl = '';
+              send('bookmark.edit', JSON.stringify({
+                url: itemUrl,
+                title: titleIn.value,
+                folder: folderIn.value.trim() || null
+              }));
+            });
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'action-btn';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', () => {
+              managerEditingUrl = '';
+              renderBookmarksManager();
+            });
+            formWrap.append(titleIn, folderIn, saveBtn, cancelBtn);
+            li.append(formWrap);
+            return li;
+          }
+
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'bm-manager-open';
+          open.setAttribute('aria-label', `Open bookmark ${itemTitle}`);
+          open.addEventListener('click', () => send('bookmark.open', JSON.stringify({ url: itemUrl })));
+          const icon = document.createElement('span');
+          icon.className = 'bm-manager-icon';
+          if (typeof item.favicon === 'string' && item.favicon.startsWith('data:image/')) {
+            const img = document.createElement('img');
+            img.src = item.favicon;
+            img.alt = '';
+            icon.append(img);
+          } else {
+            icon.textContent = tabMonogram(itemUrl);
+          }
+          const meta = document.createElement('span');
+          meta.className = 'bm-manager-meta';
+          const titleEl = document.createElement('span');
+          titleEl.className = 'bm-manager-title';
+          titleEl.textContent = itemTitle;
+          const hostEl = document.createElement('span');
+          hostEl.className = 'bm-manager-host';
+          hostEl.textContent = host;
+          meta.append(titleEl, hostEl);
+          open.append(icon, meta);
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'action-btn';
+          edit.textContent = '\u270e';
+          edit.disabled = !bookmarksWritable;
+          edit.setAttribute('aria-label', `Edit bookmark ${itemTitle}`);
+          edit.title = 'Edit bookmark';
+          edit.addEventListener('click', () => {
+            managerEditingUrl = itemUrl;
+            renderBookmarksManager();
+          });
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.className = 'action-btn';
+          remove.textContent = '\u00d7';
+          remove.disabled = !bookmarksWritable;
+          remove.setAttribute('aria-label', `Remove bookmark ${itemTitle}`);
+          remove.addEventListener('click', () => send('bookmark.remove', JSON.stringify({ url: itemUrl })));
+          li.append(open, edit, remove);
+          return li;
+        });
+        bookmarksManagerList.replaceChildren(...rows);
+        bookmarksManagerEmpty.hidden = rows.length !== 0;
+      };
+      const toggleBookmarksManager = () => {
+        if (currentPrefs.layout === 'sidebar') {
+          togglePanel('bookmarks');
+          return;
+        }
+        const next = activeDrawer === 'bookmarks' ? '' : 'bookmarks';
+        if (openPanel && !isDrawerSurface) setOpenPanel('');
+        activeDrawer = next;
+        updateDrawerButtonAria();
+        send('drawer.set', next);
+      };
+      if (bookmarksManageBtn) {
+        bookmarksManageBtn.addEventListener('click', () => toggleBookmarksManager());
+      }
+      if (bookmarksManagerClose) {
+        bookmarksManagerClose.addEventListener('click', () => send('drawer.set', ''));
+      }
+      if (bookmarksManagerSearch) {
+        bookmarksManagerSearch.addEventListener('input', () => {
+          managerBookmarkQuery = bookmarksManagerSearch.value || '';
+          renderBookmarksManager();
+        });
+      }
+      if (tabMenuReload) tabMenuReload.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send(id ? 'tab.reload' : 'reload', id); });
+      if (tabMenuDuplicate) tabMenuDuplicate.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); if (id) send('select', id); send('duplicate', ''); });
+      if (tabMenuPin) tabMenuPin.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('tab.toggle_pin', id); });
+      if (tabMenuMute) tabMenuMute.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('tab.toggle_mute', id); });
+      if (tabMenuSleep) tabMenuSleep.addEventListener('click', () => { setOpenPanel(''); send('tabs.sleep_inactive', ''); });
+      if (tabMenuCloseOthers) tabMenuCloseOthers.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('close_others', id); });
+      if (tabMenuReopen) tabMenuReopen.addEventListener('click', () => { setOpenPanel(''); send('reopen_closed', ''); });
+      if (tabMenuCloseTab) tabMenuCloseTab.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); if (id) send('close', id); });
+      if (tabMenuClose) tabMenuClose.addEventListener('click', () => { setOpenPanel(''); focusActiveTab(); });
+      if (addressBadge) {
+        addressBadge.addEventListener('click', () => {
+          const scheme = addressBadge.dataset.scheme || '';
+          if (scheme === 'https' || scheme === 'http') {
+            send('drawer.open_customize_tab', 'privacy');
+          }
+        });
+      }
       window.setBookmarks = value => { renderBookmarks(value); };
       window.setBookmarked = value => {
         const on = !!value;
@@ -2954,13 +3908,51 @@
       // Opaque numeric id validated native; no raw URL payload. default OFF.
       let historyWritable = true;
       let historyEnabled = false;
+      let historyQuery = '';
+      const historyGroupLabel = rawVisited => {
+        const parsed = Date.parse(rawVisited);
+        if (!Number.isFinite(parsed)) return 'Earlier';
+        const d = new Date(parsed);
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const yesterdayStart = todayStart - 86400000;
+        if (d.getTime() >= todayStart) return 'Today';
+        if (d.getTime() >= yesterdayStart) return 'Yesterday';
+        return 'Earlier';
+      };
+      const formatHistoryTime = rawVisited => {
+        const parsed = Date.parse(rawVisited);
+        if (!Number.isFinite(parsed)) return rawVisited;
+        const d = new Date(parsed);
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      };
       const renderHistory = value => {
         const items = Array.isArray(value) ? value : [];
         savedHistory = items;
-        const nodes = items.map(item => {
+        const q = historyQuery.trim().toLowerCase();
+        const filtered = items
+          .filter(item => {
+            if (!q) return true;
+            const hay = `${(item && item.url) || ''} ${(item && item.title) || ''}`.toLowerCase();
+            return hay.includes(q);
+          })
+          .slice()
+          .sort((a, b) => (Date.parse((b && b.visited_at) || '') || 0) - (Date.parse((a && a.visited_at) || '') || 0));
+
+        const nodes = [];
+        let lastGroup = '';
+        for (const item of filtered) {
           const id = String((item && typeof item.id === 'number') ? item.id : '').trim();
           const url = String((item && item.url) || '').trim();
           const visited = String((item && item.visited_at) || '').trim();
+          const group = historyGroupLabel(visited);
+          if (group !== lastGroup) {
+            const heading = document.createElement('li');
+            heading.className = 'history-group-heading';
+            heading.textContent = group;
+            nodes.push(heading);
+            lastGroup = group;
+          }
           const li = document.createElement('li');
           li.className = 'history-item';
           const open = document.createElement('button');
@@ -2969,19 +3961,35 @@
           open.setAttribute('aria-label', `Open history ${url}`);
           open.dataset.historyId = id;
           open.addEventListener('click', () => send('history.open', id));
-          const u = document.createElement('span'); u.className = 'bookmark-url'; u.textContent = url;
-          const t = document.createElement('span'); t.className = 'bookmark-title'; t.textContent = visited;
-          open.append(u, t);
+          const mono = document.createElement('span');
+          mono.className = 'history-row-icon';
+          mono.textContent = tabMonogram(url);
+          const textWrap = document.createElement('span');
+          textWrap.className = 'history-row-text';
+          const u = document.createElement('span'); u.className = 'bookmark-url'; u.textContent = tabLabel(url);
+          const t = document.createElement('span'); t.className = 'bookmark-title'; t.textContent = url;
+          textWrap.append(u, t);
+          const timeEl = document.createElement('span');
+          timeEl.className = 'history-row-time';
+          timeEl.textContent = formatHistoryTime(visited);
+          open.append(mono, textWrap, timeEl);
           const remove = document.createElement('button');
           remove.type = 'button'; remove.className = 'bookmark-remove-item';
           remove.setAttribute('aria-label', `Remove history ${url}`);
           remove.textContent = '\u00d7'; remove.disabled = !historyWritable;
           remove.addEventListener('click', () => send('history.remove', id));
-          li.append(open, remove); return li;
-        });
+          li.append(open, remove);
+          nodes.push(li);
+        }
         historyList.replaceChildren(...nodes);
-        historyEmpty.hidden = items.length !== 0;
+        historyEmpty.hidden = filtered.length !== 0;
       };
+      if (historySearch) {
+        historySearch.addEventListener('input', () => {
+          historyQuery = historySearch.value || '';
+          renderHistory(savedHistory);
+        });
+      }
       window.setHistory = value => { renderHistory(value); };
       window.setHistoryEnabled = value => {
         historyEnabled = !!value;
@@ -3009,7 +4017,11 @@
       };
       window.setHistorySafetyWarning(false);
       historyButton.addEventListener('click', () => togglePanel('history'));
-      historyClose.addEventListener('click', () => { setOpenPanel(''); historyButton.focus(); });
+      historyClose.addEventListener('click', () => {
+        if (isDrawerSurface) { send('drawer.set', ''); return; }
+        setOpenPanel('');
+        historyButton.focus();
+      });
       historyToggle.addEventListener('change', () => send('history.set_enabled', historyToggle.checked ? 'true' : 'false'));
       historyClear.addEventListener('click', () => send('history.clear', ''));
       renderHistory([]); window.setHistoryEnabled(false); window.setHistoryWritable(true); window.setHistoryError('');
@@ -3172,7 +4184,11 @@
         sleepNow.disabled = loaded <= 1;
       };
       customizeButton.addEventListener('click', () => togglePanel('customize'));
-      customizeClose.addEventListener('click', () => { setOpenPanel(''); customizeButton.focus(); });
+      customizeClose.addEventListener('click', () => {
+        if (isDrawerSurface) { send('drawer.set', ''); return; }
+        setOpenPanel('');
+        customizeButton.focus();
+      });
       presetGrid.querySelectorAll('.preset-btn').forEach(btn => {
         btn.addEventListener('click', () => send('prefs.set_preset', btn.dataset.preset));
       });
@@ -3241,11 +4257,82 @@
       if (clearSiteData) {
         clearSiteData.addEventListener('click', () => send('privacy.clear_site_data', ''));
       }
+      if (importHtmlBtn) {
+        importHtmlBtn.addEventListener('click', () => send('bookmarks.import_html', ''));
+      }
+      const openBookmarkSaveBar = isNew => {
+        if (!bookmarkSavePanel || !bookmarkSaveTitle || !bookmarkSaveFolder) return;
+        bookmarkSaveUrl = lastAddress;
+        const existing = savedBookmarks.find(b => b && b.url === lastAddress);
+        if (bookmarkSaveLabel) {
+          bookmarkSaveLabel.textContent = isNew ? '\u2605 Bookmark saved' : '\u2605 Edit bookmark';
+        }
+        const active = activeTab();
+        bookmarkSaveTitle.value = (existing && existing.title) || tabDisplayTitle(active);
+        bookmarkSaveFolder.value = (existing && typeof existing.folder === 'string' && existing.folder) || '';
+        if (bookmarkFolderSuggestions) {
+          const folders = Array.from(new Set(
+            savedBookmarks
+              .map(b => (b && typeof b.folder === 'string' ? b.folder.trim() : ''))
+              .filter(Boolean)
+          ));
+          const opts = folders.map(f => {
+            const opt = document.createElement('option');
+            opt.value = f;
+            return opt;
+          });
+          bookmarkFolderSuggestions.replaceChildren(...opts);
+        }
+        setOpenPanel('bookmark-save');
+        bookmarkSaveTitle.focus();
+        bookmarkSaveTitle.select();
+      };
+      const saveBookmarkDetails = () => {
+        const targetUrl = bookmarkSaveUrl || lastAddress;
+        if (!targetUrl) return;
+        send('bookmark.edit', JSON.stringify({
+          url: targetUrl,
+          title: bookmarkSaveTitle ? bookmarkSaveTitle.value : '',
+          folder: bookmarkSaveFolder && bookmarkSaveFolder.value.trim() ? bookmarkSaveFolder.value.trim() : null
+        }));
+        setOpenPanel('');
+      };
+      if (bookmarkSaveDone) bookmarkSaveDone.addEventListener('click', saveBookmarkDetails);
+      if (bookmarkSaveTitle) {
+        bookmarkSaveTitle.addEventListener('keydown', event => {
+          if (event.key === 'Enter') { event.preventDefault(); saveBookmarkDetails(); }
+        });
+      }
+      if (bookmarkSaveFolder) {
+        bookmarkSaveFolder.addEventListener('keydown', event => {
+          if (event.key === 'Enter') { event.preventDefault(); saveBookmarkDetails(); }
+        });
+      }
+      if (bookmarkSaveRemove) {
+        bookmarkSaveRemove.addEventListener('click', () => {
+          send('bookmark.remove', JSON.stringify({ url: bookmarkSaveUrl || lastAddress }));
+          setOpenPanel('');
+        });
+      }
+      if (bookmarkSaveClose) {
+        bookmarkSaveClose.addEventListener('click', () => {
+          setOpenPanel('');
+          if (addressBookmark) addressBookmark.focus();
+        });
+      }
       if (addressBookmark) {
         addressBookmark.addEventListener('click', () => {
+          if (isStartUrl(lastAddress)) {
+            send('bookmark.add', '');
+            return;
+          }
           playUiSound('bookmark');
-          if (currentBookmarked) send('bookmark.remove', JSON.stringify({ url: lastAddress }));
-          else send('bookmark.add', '');
+          if (!currentBookmarked) {
+            send('bookmark.add', '');
+            openBookmarkSaveBar(true);
+          } else {
+            openBookmarkSaveBar(false);
+          }
         });
       }
       if (document.body && document.body.dataset) {
@@ -3323,7 +4410,7 @@
           { kind: 'ACTION', title: 'New tab', meta: 'Ctrl+T', closes: true, run: () => send('add', '') },
           { kind: 'ACTION', title: 'New private tab', meta: 'Ctrl+Shift+N', closes: true, run: () => send('add_private', '') },
           { kind: 'ACTION', title: 'Find in page', meta: 'Ctrl+F', closes: false, run: () => setOpenPanel('find') },
-          { kind: 'ACTION', title: 'Open downloads', meta: 'Ctrl+J', closes: false, run: () => setOpenPanel('downloads') },
+          { kind: 'ACTION', title: 'Open downloads', meta: 'Ctrl+J', closes: true, run: () => togglePanel('downloads') },
           { kind: 'ACTION', title: 'Pin / unpin active tab', meta: 'Tab', closes: true, run: () => send('tab.toggle_pin', '') },
           { kind: 'ACTION', title: 'Mute / unmute active tab', meta: 'Audio', closes: true, run: () => send('tab.toggle_mute', '') },
           { kind: 'ACTION', title: 'Update Shield filter lists', meta: 'Shield', closes: true, run: () => send('shield.update_lists', '') },
@@ -3340,8 +4427,9 @@
           { kind: 'ACTION', title: 'Reset zoom', meta: 'Ctrl+0', closes: true, run: () => send('zoom.reset', '') },
           { kind: 'ACTION', title: 'Go to start page', meta: 'Alt+Home', closes: true, run: () => send('home', '') },
           { kind: 'ACTION', title: 'Open bookmarks', meta: 'Ctrl+D', closes: false, run: () => setOpenPanel('bookmarks') },
-          { kind: 'ACTION', title: 'Open history', meta: 'Ctrl+H', closes: false, run: () => setOpenPanel('history') },
-          { kind: 'ACTION', title: 'Open customize & RAM', meta: 'Ctrl+,', closes: false, run: () => setOpenPanel('customize') },
+          { kind: 'ACTION', title: 'Open bookmarks manager', meta: 'Ctrl+Shift+O', closes: true, run: () => toggleBookmarksManager() },
+          { kind: 'ACTION', title: 'Open history', meta: 'Ctrl+H', closes: true, run: () => togglePanel('history') },
+          { kind: 'ACTION', title: 'Open customize & RAM', meta: 'Ctrl+,', closes: true, run: () => togglePanel('customize') },
           { kind: 'ACTION', title: 'Toggle accent glow', meta: 'Theme', closes: true, run: () => send('prefs.set_glow', currentPrefs.glow ? 'false' : 'true') },
           { kind: 'ACTION', title: 'Toggle compact mode', meta: 'Layout', closes: true, run: () => send('prefs.set_density', currentPrefs.density === 'compact' ? 'comfortable' : 'compact') },
           { kind: 'ACTION', title: 'Toggle vertical sidebar layout', meta: 'Layout', closes: true, run: () => send('prefs.set_layout', currentPrefs.layout === 'sidebar' ? 'top' : 'sidebar') },
@@ -3359,6 +4447,13 @@
             run: () => send('bookmarks.import', String(imp.id || ''))
           });
         }
+        allItems.push({
+          kind: 'IMPORT',
+          title: 'Import bookmarks from HTML file (Firefox)',
+          meta: 'bookmarks.html',
+          closes: true,
+          run: () => send('bookmarks.import_html', '')
+        });
         for (const [id, title] of PRESET_COMMANDS) {
           allItems.push({
             kind: 'THEME',
@@ -3515,28 +4610,46 @@
       };
       downloadsClear.addEventListener('click', () => send('downloads.clear', ''));
       downloadsClose.addEventListener('click', () => {
+        if (isDrawerSurface) { send('drawer.set', ''); return; }
         setOpenPanel('');
         if (downloadsButton) downloadsButton.focus();
       });
       if (downloadsButton) downloadsButton.addEventListener('click', () => togglePanel('downloads'));
       if (shieldUpdate) shieldUpdate.addEventListener('click', () => send('shield.update_lists', ''));
-      if (openDownloads) openDownloads.addEventListener('click', () => setOpenPanel('downloads'));
+      if (openDownloads) openDownloads.addEventListener('click', () => {
+        if (isDrawerSurface) { send('drawer.set', 'downloads'); return; }
+        setOpenPanel('downloads');
+      });
       if (openPrivate) openPrivate.addEventListener('click', () => send('add_private', ''));
 
       // Tabbed sub-navigation inside Customize & Performance.
+      // In drawer mode, 'all' displays every Easy Setup card vertically; clicking
+      // an active filter pill returns to 'all'.
       const setCustomizeTab = name => {
-        const active = name || 'theme';
+        const currentTab = (customizePanel && customizePanel.dataset && customizePanel.dataset.drawerTab) || (isDrawerSurface ? 'all' : 'theme');
+        let active = name || (isDrawerSurface ? 'all' : 'theme');
+        if (isDrawerSurface && name && name !== 'all' && name === currentTab) {
+          active = 'all';
+        }
+        if (customizePanel && customizePanel.dataset) {
+          customizePanel.dataset.drawerTab = active;
+        }
         document.querySelectorAll('[data-customize-tab]').forEach(btn => {
           btn.setAttribute('aria-selected', String(btn.dataset.customizeTab === active));
         });
         document.querySelectorAll('[data-customize-pane]').forEach(pane => {
-          pane.hidden = pane.dataset.customizePane !== active;
+          pane.hidden = active === 'all' ? false : pane.dataset.customizePane !== active;
         });
       };
       window.setCustomizeTab = setCustomizeTab;
+      window.openCustomizeTab = name => {
+        setOpenPanel('customize');
+        setCustomizeTab(name);
+      };
       document.querySelectorAll('[data-customize-tab]').forEach(btn => {
         btn.addEventListener('click', () => setCustomizeTab(btn.dataset.customizeTab));
       });
+      if (isDrawerSurface) setCustomizeTab('all');
 
       // Per-site permissions controls.
       const permElements = {
@@ -3708,7 +4821,7 @@
           return;
         }
         dirty = false;
-        address.value = lastAddress;
+        address.value = isStartUrl(lastAddress) ? '' : lastAddress;
         address.select();
       });
 
@@ -3814,6 +4927,11 @@
             send('prefs.set_bookmarks_bar', currentPrefs.show_bookmarks_bar ? 'false' : 'true');
             return;
           }
+          if (event.shiftKey && key === 'o') {
+            event.preventDefault();
+            toggleBookmarksManager();
+            return;
+          }
           if (!event.shiftKey && key >= '1' && key <= '9') {
             event.preventDefault();
             const targetIndex = key === '9' ? tabs.length - 1 : Number(key) - 1;
@@ -3841,7 +4959,11 @@
               return;
             case 'l':
               event.preventDefault();
-              window.focusAddress();
+              if (isDrawerSurface) {
+                send('chrome.focus_address', '');
+              } else {
+                window.focusAddress();
+              }
               return;
             case 'k':
               event.preventDefault();
@@ -3891,10 +5013,26 @@
           }
         }
 
+        if (event.key === 'Escape' && isDrawerSurface) {
+          event.preventDefault();
+          send('drawer.set', '');
+          return;
+        }
+
         if (event.key === 'Escape' && panelOpen()) {
           event.preventDefault();
           const trigger = panelElements(openPanel).button;
           setOpenPanel('');
+          trigger.focus();
+          return;
+        }
+
+        if (event.key === 'Escape' && activeDrawer) {
+          event.preventDefault();
+          const trigger = panelElements(activeDrawer).button;
+          activeDrawer = '';
+          updateDrawerButtonAria();
+          send('drawer.set', '');
           trigger.focus();
           return;
         }
@@ -3931,7 +5069,77 @@
         }
       });
 
-      send('ready', '');
+      // Right-side drawer drag-to-resize splitter (only active on /drawer surface).
+      if (drawerResizer) {
+        let dragging = false;
+        let startScreenX = 0;
+        let startWidth = 360;
+        let lastWidth = 360;
+        let pendingFrame = 0;
+
+        const clampDrawer = value => Math.round(Math.max(260, Math.min(640, value)));
+        const emitResize = () => {
+          pendingFrame = 0;
+          send('drawer.resize', String(lastWidth));
+        };
+
+        drawerResizer.addEventListener('pointerdown', event => {
+          if (event.button !== 0) return;
+          dragging = true;
+          startScreenX = Number(event.screenX) || 0;
+          startWidth = currentDrawerWidth || window.innerWidth || 360;
+          lastWidth = clampDrawer(startWidth);
+          drawerResizer.classList?.add?.('is-dragging');
+          if (typeof drawerResizer.setPointerCapture === 'function') {
+            try { drawerResizer.setPointerCapture(event.pointerId); } catch {}
+          }
+          event.preventDefault();
+        });
+        drawerResizer.addEventListener('pointermove', event => {
+          if (!dragging) return;
+          const delta = startScreenX - (Number(event.screenX) || 0);
+          lastWidth = clampDrawer(startWidth + delta);
+          currentDrawerWidth = lastWidth;
+          if (!pendingFrame && typeof window.requestAnimationFrame === 'function') {
+            pendingFrame = window.requestAnimationFrame(emitResize);
+          } else if (!pendingFrame) {
+            send('drawer.resize', String(lastWidth));
+          }
+        });
+        const finishDrag = event => {
+          if (!dragging) return;
+          dragging = false;
+          drawerResizer.classList?.remove?.('is-dragging');
+          if (event && typeof drawerResizer.releasePointerCapture === 'function') {
+            try { drawerResizer.releasePointerCapture(event.pointerId); } catch {}
+          }
+          if (pendingFrame && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(pendingFrame);
+            pendingFrame = 0;
+          }
+          currentDrawerWidth = lastWidth;
+          send('drawer.resize_end', String(lastWidth));
+        };
+        drawerResizer.addEventListener('pointerup', finishDrag);
+        drawerResizer.addEventListener('pointercancel', finishDrag);
+        drawerResizer.addEventListener('dblclick', () => {
+          currentDrawerWidth = 360;
+          send('drawer.resize_end', '360');
+        });
+        drawerResizer.addEventListener('keydown', event => {
+          if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            currentDrawerWidth = clampDrawer(currentDrawerWidth + 24);
+            send('drawer.resize_end', String(currentDrawerWidth));
+          } else if (event.key === 'ArrowRight') {
+            event.preventDefault();
+            currentDrawerWidth = clampDrawer(currentDrawerWidth - 24);
+            send('drawer.resize_end', String(currentDrawerWidth));
+          }
+        });
+      }
+
+      send(isDrawerSurface ? 'drawer.ready' : 'ready', '');
     })();
   </script>
 </body>

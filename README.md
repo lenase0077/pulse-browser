@@ -67,10 +67,18 @@ launching the app.
   This is not a complete security guarantee; only notification permission is
   tested, not other permission types.
 - Bookmarks: add/remove current `http`/`https` page, open saved item in current
-  tab. `%LOCALAPPDATA%\Pulse Browser\bookmarks.json` (ordered `url`+`title`;
-  title falls back to hostname; **contains sensitive URLs**). Missing file =
-  empty; malformed/invalid/duplicate or read error preserves file + disables
-  writes + visible error. Save before commit; no title editing.
+  tab. Saving automatically captures the active page `<title>` (falling back to
+  hostname when empty), and clicking the address-bar star opens a compact
+  save/edit bar for title and folder. `%LOCALAPPDATA%\Pulse Browser\bookmarks.json`
+  (ordered `url`, `title`, optional `folder`; **contains sensitive URLs**).
+  Missing file = empty; malformed/invalid/duplicate or read error preserves file
+  + disables writes + visible error. Save before commit.
+- Right-side slide-in drawer: in Top layout mode, History (`Ctrl+H`), Downloads
+  (`Ctrl+J`), and Customize & Performance (`Ctrl+,`) slide in from the right
+  edge beside the web page inside a lazy child WebView (`pulse://localhost/drawer`)
+  with a draggable left resize handle (`260px`–`640px`, double-click to reset to
+  `360px`, persisted as `drawer_width` in `preferences.json`). Sidebar layout
+  continues to render panels inline inside the sidebar.
 - Local history: consent is session-only and defaults OFF on every launch.
   While enabled, successful `http`/`https` visits are recorded locally at
   `%LOCALAPPDATA%\Pulse Browser\history.json` as a normalized URL **including

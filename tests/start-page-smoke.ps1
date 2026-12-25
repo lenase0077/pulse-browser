@@ -63,6 +63,10 @@ function Wait-Address($root, [string]$expected) {
         $address = Find-AutomationId $root 'address'
         if (-not $address) { return $null }
         $value = Get-Value $address
+        if ($expected -eq 'pulse-home.localhost') {
+            if ($value -eq '') { return $true }
+            return $null
+        }
         if ($value -like "*$expected*") { return $true }
         $null
     } "address $expected"
@@ -76,6 +80,7 @@ function Wait-Name($root, [string]$name) {
 }
 
 $browser = $null
+$cleanupRoots = @()
 try {
     Push-Location $repo
     try {
@@ -84,6 +89,7 @@ try {
     } finally { Pop-Location }
 
     $testRoot = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-start-page-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot 'Pulse Browser') | Out-Null
     $executable = Join-Path $testRoot 'pulse-start-page.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable
@@ -158,14 +164,22 @@ try {
     Start-Sleep -Seconds 2
     $rootBounds = $root.Current.BoundingRectangle
     if ($rootBounds.Width -lt 560) { throw "Window is narrower than 560px: $($rootBounds.Width)" }
-    $controls = @(
-        (Find-AutomationId $root 'back' -ErrorAction SilentlyContinue),
-        (Find-AutomationId $root 'forward' -ErrorAction SilentlyContinue),
-        (Find-AutomationId $root 'reload' -ErrorAction SilentlyContinue),
-        (Find-AutomationId $root 'bookmarks-button'),
-        (Find-AutomationId $root 'history-button'),
-        (Find-AutomationId $root 'address')
-    ) | Where-Object { $_ }
+    $requiredIds = @(
+        'back-button',
+        'forward-button',
+        'reload-button',
+        'address',
+        'bookmarks-button',
+        'history-button',
+        'downloads-button',
+        'customize-button'
+    )
+    $controls = @()
+    foreach ($id in $requiredIds) {
+        $el = Find-AutomationId $root $id
+        if (-not $el) { throw "Missing toolbar control at 560px: $id" }
+        $controls += $el
+    }
     foreach ($control in $controls) {
         $bounds = $control.Current.BoundingRectangle
         if ($bounds.Width -le 0 -or $bounds.Height -le 0) {
@@ -194,5 +208,12 @@ try {
     if ($browser -and -not $browser.HasExited) {
         $null = $browser.CloseMainWindow()
         if (-not $browser.WaitForExit(5000)) { Stop-Process -Id $browser.Id -Force }
+    }
+    foreach ($dir in $cleanupRoots) {
+        if (-not $dir) { continue }
+        for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $dir); $i++) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 400 }
+        }
     }
 }

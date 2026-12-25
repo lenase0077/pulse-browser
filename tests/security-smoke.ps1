@@ -31,6 +31,7 @@ function Find-Name($root, [string]$name) {
 $server = $null
 $browser = $null
 $previousLocalAppData = $env:LOCALAPPDATA
+$cleanupRoots = @()
 try {
     Push-Location $repo
     try {
@@ -40,7 +41,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'cargo build --example seed_permission failed' }
     } finally { Pop-Location }
 
-    $testRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'Temp\opencode') ("pulse-security-" + [guid]::NewGuid())
+    $testRoot = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-security-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot 'Pulse Browser') | Out-Null
     $executable = Join-Path $testRoot 'pulse-test.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable
@@ -157,4 +159,11 @@ try {
         if (-not $browser.WaitForExit(5000)) { Stop-Process -Id $browser.Id }
     }
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id }
+    foreach ($dir in $cleanupRoots) {
+        if (-not $dir) { continue }
+        for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $dir); $i++) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 400 }
+        }
+    }
 }

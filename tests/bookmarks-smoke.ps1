@@ -66,6 +66,7 @@ if ($patterns.ProgrammaticName -contains 'InvokePatternIdentifiers.Pattern') {
 
 $server = $null
 $browser = $null
+$cleanupRoots = @()
 try {
     Push-Location $repo
     try {
@@ -80,7 +81,8 @@ try {
     $null = Wait-Until { try { Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:18765/' | Out-Null; $true } catch { $null } } 'fixture server'
 
     # First isolated profile: normal bookmark add, persist, restart, open, remove.
-    $testRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'Temp\opencode') ("pulse-bookmarks-" + [guid]::NewGuid())
+    $testRoot = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-bookmarks-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot 'Pulse Browser') | Out-Null
     $executable = Join-Path $testRoot 'pulse-bookmarks.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable
@@ -108,6 +110,11 @@ try {
         $null
     } 'fixture address loaded'
 
+    $null = Wait-Until {
+        $browser.Refresh()
+        if ($browser.MainWindowTitle -like '*Pulse security fixture*') { return $true }
+        $null
+    } 'fixture document title'
     $bookmarksButton = Find-Button $root 'Bookmarks'
     if (-not $bookmarksButton) { throw 'Missing Bookmarks button' }
     Invoke-Control $bookmarksButton
@@ -119,10 +126,10 @@ try {
     $stored = @((Get-Content $bookmarksFile -Raw) | ConvertFrom-Json)
     if ($stored.Count -ne 1) { throw "Expected one bookmark, found $($stored.Count)" }
     if ($stored[0].url -ne 'http://127.0.0.1:18765/') { throw "Unexpected bookmark URL: $($stored[0].url)" }
-    if ($stored[0].title -ne '127.0.0.1') { throw "Unexpected bookmark title: $($stored[0].title)" }
+    if ($stored[0].title -ne 'Pulse security fixture') { throw "Unexpected bookmark title: $($stored[0].title)" }
     Write-Output 'PASS bookmark added and saved'
 
-    $openButton = Wait-Until { Find-Button $root 'Open bookmark 127.0.0.1' } 'saved bookmark in panel'
+    $openButton = Wait-Until { Find-Button $root 'Open bookmark Pulse security fixture' } 'saved bookmark in panel'
     if (-not $openButton) { throw 'Saved bookmark did not render in the panel' }
     Write-Output 'PASS saved bookmark renders in panel'
 
@@ -147,7 +154,7 @@ try {
     $bookmarksButton = Find-Button $root 'Bookmarks'
     if (-not $bookmarksButton) { throw 'Missing Bookmarks button after restart' }
     Invoke-Control $bookmarksButton
-    $openButton = Wait-Until { Find-Button $root 'Open bookmark 127.0.0.1' } 'restored bookmark in panel'
+    $openButton = Wait-Until { Find-Button $root 'Open bookmark Pulse security fixture' } 'restored bookmark in panel'
     Invoke-Control $openButton
     $null = Wait-Until {
         $address = Find-Name $root 'Search or enter address'
@@ -158,7 +165,7 @@ try {
     } 'opened restored bookmark'
     Write-Output 'PASS bookmark restored and opened after restart'
 
-    $removeButton = Wait-Until { Find-Button $root 'Remove bookmark 127.0.0.1' } 'remove button for restored bookmark'
+    $removeButton = Wait-Until { Find-Button $root 'Remove bookmark Pulse security fixture' } 'remove button for restored bookmark'
     Invoke-Control $removeButton
     $null = Wait-Until { Find-Name $root 'Bookmark removed' } 'bookmark removed status'
     $null = Wait-Until {
@@ -173,7 +180,8 @@ try {
 
     # Second isolated profile: malformed bookmarks file must stay unchanged and
     # writes must be disabled with a visible error.
-    $testRoot2 = Join-Path (Join-Path $env:LOCALAPPDATA 'Temp\opencode') ("pulse-bookmarks-bad-" + [guid]::NewGuid())
+    $testRoot2 = Join-Path (Join-Path $previousLocalAppData 'Temp\opencode') ("pulse-bookmarks-bad-" + [guid]::NewGuid())
+    $cleanupRoots += $testRoot2
     New-Item -ItemType Directory -Force -Path (Join-Path $testRoot2 'Pulse Browser') | Out-Null
     $executable2 = Join-Path $testRoot2 'pulse-bookmarks-bad.exe'
     Copy-Item (Join-Path $repo 'target\debug\pulse-browser.exe') $executable2
@@ -223,4 +231,11 @@ try {
         if (-not $browser.WaitForExit(5000)) { Stop-Process -Id $browser.Id -Force }
     }
     if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id }
+    foreach ($dir in $cleanupRoots) {
+        if (-not $dir) { continue }
+        for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $dir); $i++) {
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 400 }
+        }
+    }
 }

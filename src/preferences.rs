@@ -19,6 +19,14 @@ pub const MAX_PREFERENCES_BYTES: u64 = 64 * 1024;
 pub const ALLOWED_SLEEP_SECS: &[u64] = &[0, 300, 900, 1800];
 /// Default background-tab auto-sleep timeout (15 minutes).
 pub const DEFAULT_SLEEP_SECS: u64 = 900;
+/// Default, minimum, and maximum logical widths for the right slide-in drawer.
+pub const DEFAULT_DRAWER_WIDTH: u32 = 360;
+pub const MIN_DRAWER_WIDTH: u32 = 260;
+pub const MAX_DRAWER_WIDTH: u32 = 640;
+
+fn default_drawer_width() -> u32 {
+    DEFAULT_DRAWER_WIDTH
+}
 
 /// Supported address-bar search engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -345,6 +353,8 @@ pub struct Preferences {
     pub https_first: bool,
     pub clear_cookies_on_exit: bool,
     pub show_bookmarks_bar: bool,
+    #[serde(default = "default_drawer_width")]
+    pub drawer_width: u32,
 }
 
 impl Default for Preferences {
@@ -365,6 +375,7 @@ impl Default for Preferences {
             https_first: true,
             clear_cookies_on_exit: false,
             show_bookmarks_bar: false,
+            drawer_width: DEFAULT_DRAWER_WIDTH,
         }
     }
 }
@@ -422,6 +433,11 @@ impl Preferences {
         if !ALLOWED_SLEEP_SECS.contains(&self.sleep_after_secs) {
             return Err(PreferencesError::Invalid(
                 "unsupported sleep timeout".to_string(),
+            ));
+        }
+        if !(MIN_DRAWER_WIDTH..=MAX_DRAWER_WIDTH).contains(&self.drawer_width) {
+            return Err(PreferencesError::Invalid(
+                "drawer_width must be between 260 and 640".to_string(),
             ));
         }
         Ok(self)
@@ -601,6 +617,7 @@ mod tests {
         assert!(prefs.https_first);
         assert!(!prefs.clear_cookies_on_exit);
         assert!(!prefs.show_bookmarks_bar);
+        assert_eq!(prefs.drawer_width, DEFAULT_DRAWER_WIDTH);
     }
 
     #[test]
@@ -640,6 +657,17 @@ mod tests {
             bad_accent.validate(),
             Err(PreferencesError::Invalid(_))
         ));
+
+        for bad_width in [200, 800] {
+            let bad_drawer = Preferences {
+                drawer_width: bad_width,
+                ..Preferences::default()
+            };
+            assert!(matches!(
+                bad_drawer.validate(),
+                Err(PreferencesError::Invalid(_))
+            ));
+        }
     }
 
     #[test]
@@ -661,6 +689,7 @@ mod tests {
             https_first: false,
             clear_cookies_on_exit: true,
             show_bookmarks_bar: true,
+            drawer_width: 420,
         };
         prefs.save(&path).expect("save preferences");
         let loaded = Preferences::load(&path).expect("load preferences");
@@ -679,6 +708,7 @@ mod tests {
         assert!(!loaded.https_first);
         assert!(loaded.clear_cookies_on_exit);
         assert!(loaded.show_bookmarks_bar);
+        assert_eq!(loaded.drawer_width, 420);
         let _ = fs::remove_file(&path);
     }
 
