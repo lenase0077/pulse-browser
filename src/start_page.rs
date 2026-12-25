@@ -14,6 +14,7 @@
 //! lookalike authority.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use pulse_browser::bookmarks::{Bookmark, validate_bookmark_url};
 use url::Url;
@@ -28,7 +29,9 @@ pub const CANONICAL_URI: &str = "pulse-home://localhost/";
 /// Secure workaround URI used by WebView2 before Wry's revert.
 pub const WORKAROUND_URI: &str = "https://pulse-home.localhost/";
 
-const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const MAX_PNG_DATA_URI_BYTES: usize = 48 * 1024;
+const PNG_DATA_URI_PREFIX: &str = "data:image/png;base64,";
 const NO_STORE: &str = "no-store";
 const HTML_CONTENT_TYPE: &str = "text/html; charset=utf-8";
 const TEXT_CONTENT_TYPE: &str = "text/plain; charset=utf-8";
@@ -205,8 +208,52 @@ fn escape_html(raw: &str) -> String {
     out
 }
 
-/// Renders up to 12 validated bookmarks as a zero-JS Speed Dial grid.
-pub fn render_speed_dial_html(bookmarks: &[Bookmark]) -> String {
+/// Strictly validates that `uri` is a bounded inline base64 PNG data URI.
+pub fn is_safe_png_data_uri(uri: &str) -> bool {
+    if uri.len() > MAX_PNG_DATA_URI_BYTES {
+        return false;
+    }
+    let Some(payload) = uri.strip_prefix(PNG_DATA_URI_PREFIX) else {
+        return false;
+    };
+    !payload.is_empty()
+        && payload
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+}
+
+/// Looks up a validated PNG favicon for `host`, checking exact lowercase host,
+/// apex (without `www.`), and `www.` variants.
+pub fn lookup_host_favicon<'a>(
+    favicons: &'a HashMap<String, String>,
+    host: &str,
+) -> Option<&'a str> {
+    let lower = host.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    let check = |key: &str| {
+        favicons
+            .get(key)
+            .map(String::as_str)
+            .filter(|uri| is_safe_png_data_uri(uri))
+    };
+    if let Some(uri) = check(&lower) {
+        return Some(uri);
+    }
+    if let Some(apex) = lower.strip_prefix("www.") {
+        return check(apex);
+    }
+    let with_www = format!("www.{lower}");
+    check(&with_www)
+}
+
+/// Renders up to 12 validated bookmarks as a zero-JS Speed Dial grid, using
+/// cached inline PNG favicons when available and monogram badges otherwise.
+pub fn render_speed_dial_html(
+    bookmarks: &[Bookmark],
+    favicons: &HashMap<String, String>,
+) -> String {
     let mut cards = String::new();
     let mut count = 0usize;
     for bm in bookmarks {
@@ -226,15 +273,25 @@ pub fn render_speed_dial_html(bookmarks: &[Bookmark]) -> String {
         } else {
             bm.title.trim()
         };
-        let monogram = raw_title
-            .chars()
-            .find(|c| c.is_ascii_alphanumeric())
-            .map(|c| c.to_ascii_uppercase())
-            .unwrap_or('•');
+        let badge = if let Some(data_uri) = lookup_host_favicon(favicons, &host) {
+            format!(
+                "<span class=\"dial-monogram has-favicon\" aria-hidden=\"true\"><img class=\"dial-favicon\" src=\"{}\" alt=\"\"></span>",
+                escape_html(data_uri)
+            )
+        } else {
+            let monogram = raw_title
+                .chars()
+                .find(|c| c.is_ascii_alphanumeric())
+                .map(|c| c.to_ascii_uppercase())
+                .unwrap_or('•');
+            format!(
+                "<span class=\"dial-monogram\" aria-hidden=\"true\">{}</span>",
+                escape_html(&monogram.to_string())
+            )
+        };
         cards.push_str(&format!(
-            "<a class=\"dial-card\" href=\"{}\"><span class=\"dial-monogram\" aria-hidden=\"true\">{}</span><span class=\"dial-title\">{}</span><span class=\"dial-host\">{}</span></a>",
+            "<a class=\"dial-card\" href=\"{}\">{badge}<span class=\"dial-title\">{}</span><span class=\"dial-host\">{}</span></a>",
             escape_html(&safe_url),
-            escape_html(&monogram.to_string()),
             escape_html(raw_title),
             escape_html(clean_host),
         ));
@@ -533,7 +590,8 @@ mod tests {
 
     #[test]
     fn speed_dial_escapes_html_caps_at_twelve_and_handles_empty() {
-        let empty = render_speed_dial_html(&[]);
+        let no_icons = HashMap::new();
+        let empty = render_speed_dial_html(&[], &no_icons);
         assert!(empty.contains("dial-empty"));
 
         let xss = Bookmark {
@@ -541,7 +599,7 @@ mod tests {
             title: "<script>alert(\"x\")</script> & 'hi'".to_string(),
             folder: None,
         };
-        let html = render_speed_dial_html(&[xss]);
+        let html = render_speed_dial_html(&[xss], &no_icons);
         assert!(!html.contains("<script>"));
         assert!(
             html.contains("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;hi&#39;")
@@ -554,7 +612,7 @@ mod tests {
                 folder: None,
             })
             .collect();
-        let grid = render_speed_dial_html(&many);
+        let grid = render_speed_dial_html(&many, &no_icons);
         assert_eq!(grid.matches("class=\"dial-card\"").count(), 12);
 
         let template =
@@ -572,5 +630,64 @@ mod tests {
         assert!(body.contains("--red:#22d3ee;"));
         assert!(body.contains("dial-grid"));
         assert!(!body.contains("PULSE_SPEED_DIAL"));
+    }
+
+    #[test]
+    fn speed_dial_renders_only_safe_png_data_uri_favicons() {
+        let safe_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let mut favicons = HashMap::new();
+        favicons.insert("youtube.com".to_string(), safe_png.to_string());
+        favicons.insert(
+            "svg.example".to_string(),
+            "data:image/svg+xml;base64,PHN2Zz4=".to_string(),
+        );
+        favicons.insert(
+            "remote.example".to_string(),
+            "https://evil.example/icon.png".to_string(),
+        );
+        favicons.insert(
+            "quote.example".to_string(),
+            "data:image/png;base64,abc\"onerror=alert(1)".to_string(),
+        );
+        let oversized = format!(
+            "data:image/png;base64,{}",
+            "A".repeat(MAX_PNG_DATA_URI_BYTES)
+        );
+        favicons.insert("big.example".to_string(), oversized);
+
+        let bookmarks = vec![
+            Bookmark {
+                url: "https://www.youtube.com/".to_string(),
+                title: "YouTube".to_string(),
+                folder: None,
+            },
+            Bookmark {
+                url: "https://svg.example/".to_string(),
+                title: "Svg".to_string(),
+                folder: None,
+            },
+            Bookmark {
+                url: "https://remote.example/".to_string(),
+                title: "Remote".to_string(),
+                folder: None,
+            },
+            Bookmark {
+                url: "https://quote.example/".to_string(),
+                title: "Quote".to_string(),
+                folder: None,
+            },
+            Bookmark {
+                url: "https://big.example/".to_string(),
+                title: "Big".to_string(),
+                folder: None,
+            },
+        ];
+
+        let html = render_speed_dial_html(&bookmarks, &favicons);
+        assert_eq!(html.matches("class=\"dial-favicon\"").count(), 1);
+        assert!(html.contains(safe_png));
+        assert!(!html.contains("svg+xml"));
+        assert!(!html.contains("evil.example"));
+        assert!(!html.contains("onerror"));
     }
 }

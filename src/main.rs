@@ -532,7 +532,8 @@ struct App {
     /// In-memory PNG favicon data URIs per tab.
     tab_favicons: HashMap<TabId, String>,
     /// Bounded cache of PNG favicon data URIs keyed by hostname for bookmark chips.
-    host_favicons: HashMap<String, String>,
+    host_favicons: Arc<RwLock<HashMap<String, String>>>,
+    favicons_path: PathBuf,
     /// Whether the browser window is currently in fullscreen mode (`F11` or HTML5 video).
     is_fullscreen: bool,
     /// Tabs currently loading a page.
@@ -1077,6 +1078,61 @@ fn load_startup_bookmarks(path: &Path) -> (Bookmarks, bool, Option<String>) {
     }
 }
 
+const MAX_HOST_FAVICONS: usize = 256;
+const MAX_FAVICONS_FILE_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Loads the non-critical persistent favicon cache (`favicons.json`).
+/// Invalid, oversized, or non-PNG entries are silently dropped.
+fn load_host_favicons(path: &Path) -> HashMap<String, String> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return HashMap::new();
+    };
+    if !meta.is_file() || meta.len() > MAX_FAVICONS_FILE_BYTES {
+        return HashMap::new();
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return HashMap::new();
+    };
+    let Ok(raw) = serde_json::from_slice::<HashMap<String, String>>(&bytes) else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for (host, uri) in raw {
+        if out.len() >= MAX_HOST_FAVICONS {
+            break;
+        }
+        let key = host.trim().to_ascii_lowercase();
+        if !key.is_empty()
+            && key.is_ascii()
+            && !key.chars().any(char::is_whitespace)
+            && start_page::is_safe_png_data_uri(&uri)
+        {
+            out.insert(key, uri);
+        }
+    }
+    out
+}
+
+/// Atomically writes the bounded favicon cache (`favicons.json`).
+fn save_host_favicons(path: &Path, map: &HashMap<String, String>) {
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return;
+    }
+    let Ok(json) = serde_json::to_vec(map) else {
+        return;
+    };
+    if (json.len() as u64) > MAX_FAVICONS_FILE_BYTES {
+        return;
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, &json).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
 /// Builds the tab model from persisted URLs.
 ///
 /// Every entry passes through [`is_page_url`], so a restored session cannot
@@ -1355,15 +1411,16 @@ impl App {
         let builder = builder.with_https_scheme(true);
         let prefs = Arc::clone(&self.preferences);
         let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
+        let host_favicons = Arc::clone(&self.host_favicons);
         #[cfg(debug_assertions)]
         let dev_ui = self.dev_ui.clone();
         let page = builder
             .with_custom_protocol("pulse-home".into(), move |_id, request| {
                 let theme_css = prefs.read().map(|p| p.start_page_css()).unwrap_or_default();
-                let dial_html = speed_dial
-                    .read()
-                    .map(|list| start_page::render_speed_dial_html(&list))
-                    .unwrap_or_default();
+                let dial_html = match (speed_dial.read(), host_favicons.read()) {
+                    (Ok(list), Ok(icons)) => start_page::render_speed_dial_html(&list, &icons),
+                    _ => String::new(),
+                };
                 #[cfg(debug_assertions)]
                 if let Some(ref paths) = dev_ui {
                     let bytes =
@@ -2425,6 +2482,7 @@ impl App {
     /// `window.setBookmarks` renders with safe DOM; `setBookmarked` reflects
     /// whether the active page URL is already bookmarked.
     fn push_bookmarks(&self) {
+        let favicons_guard = self.host_favicons.read().ok();
         let views: Vec<BookmarkView<'_>> = self
             .bookmarks
             .iter()
@@ -2433,10 +2491,9 @@ impl App {
                     .ok()
                     .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
                     .unwrap_or_default();
-                let favicon = self
-                    .host_favicons
-                    .get(&host)
-                    .map(String::as_str)
+                let favicon = favicons_guard
+                    .as_deref()
+                    .and_then(|map| start_page::lookup_host_favicon(map, &host))
                     .unwrap_or("");
                 BookmarkView {
                     url: &bm.url,
@@ -4647,15 +4704,30 @@ impl ApplicationHandler<BrowserEvent> for App {
                 }
                 match data_uri {
                     Some(uri) => {
-                        if let Some(url) = self.tabs.get(tab).map(|t| t.url())
+                        if !self.private_tabs.contains(&tab)
+                            && start_page::is_safe_png_data_uri(&uri)
+                            && let Some(url) = self.tabs.get(tab).map(|t| t.url())
                             && let Ok(parsed) = Url::parse(url)
                             && let Some(host) = parsed.host_str()
                         {
                             let key = host.to_ascii_lowercase();
-                            if self.host_favicons.len() < 256
-                                || self.host_favicons.contains_key(&key)
-                            {
-                                self.host_favicons.insert(key, uri.clone());
+                            let snapshot_to_save =
+                                self.host_favicons.write().ok().and_then(|mut map| {
+                                    let changed = if map.get(&key).is_some_and(|cur| cur == &uri) {
+                                        false
+                                    } else if map.len() < MAX_HOST_FAVICONS
+                                        || map.contains_key(&key)
+                                    {
+                                        map.insert(key, uri.clone());
+                                        true
+                                    } else {
+                                        false
+                                    };
+                                    changed.then(|| map.clone())
+                                });
+                            if let Some(snapshot) = snapshot_to_save {
+                                let path = self.favicons_path.clone();
+                                thread::spawn(move || save_host_favicons(&path, &snapshot));
                             }
                         }
                         self.tab_favicons.insert(tab, uri);
@@ -4665,7 +4737,10 @@ impl ApplicationHandler<BrowserEvent> for App {
                     }
                 }
                 self.push_tabs();
-                if self.current_show_bookmarks_bar() || self.panel_mode != PanelMode::Closed {
+                if self.current_show_bookmarks_bar()
+                    || self.panel_mode != PanelMode::Closed
+                    || self.drawer_panel == DrawerPanel::Bookmarks
+                {
                     self.push_bookmarks();
                 }
             }
@@ -4801,6 +4876,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `%LOCALAPPDATA%\Pulse Browser\bookmarks.json`. No initial save.
     let bookmarks_path = data_directory.join("bookmarks.json");
     let (bookmarks, bookmarks_writable, bookmarks_error) = load_startup_bookmarks(&bookmarks_path);
+    let favicons_path = data_directory.join("favicons.json");
+    let host_favicons = Arc::new(RwLock::new(load_host_favicons(&favicons_path)));
     let speed_dial_bookmarks = Arc::new(RwLock::new(bookmarks.bookmarks.clone()));
     // History path. No save on startup. Default OFF every launch. `navigation::`
     // `history_generation` shared `Arc<AtomicU64>`, `0` disabled.
@@ -4919,7 +4996,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         closed_tabs: Vec::new(),
         tab_titles: HashMap::new(),
         tab_favicons: HashMap::new(),
-        host_favicons: HashMap::new(),
+        host_favicons,
+        favicons_path,
         is_fullscreen: false,
         loading_tabs: HashSet::new(),
         tab_zooms: HashMap::new(),
@@ -5902,5 +5980,31 @@ mod tests {
                 .width,
             1
         );
+    }
+
+    #[test]
+    fn host_favicons_round_trip_and_filter_unsafe_entries() {
+        let dir = std::env::temp_dir().join(format!("pulse-favicons-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("favicons.json");
+        let safe_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let mut map = HashMap::new();
+        map.insert("YouTube.com".to_string(), safe_png.to_string());
+        map.insert(
+            "bad-svg.example".to_string(),
+            "data:image/svg+xml;base64,PHN2Zz4=".to_string(),
+        );
+        map.insert(
+            "bad-http.example".to_string(),
+            "https://evil.example/favicon.png".to_string(),
+        );
+        save_host_favicons(&path, &map);
+        let loaded = load_host_favicons(&path);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(
+            loaded.get("youtube.com").map(String::as_str),
+            Some(safe_png)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
