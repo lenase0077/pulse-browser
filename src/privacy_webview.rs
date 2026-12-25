@@ -86,3 +86,42 @@ pub fn clear_browsing_data(
     unsafe { profile2.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE, &handler) }
         .map_err(|e| format!("ClearBrowsingData failed: {e}"))
 }
+
+/// Configures WebView2's native DPAPI-encrypted password autosave and general
+/// form autofill (emails, usernames, addresses). Always pass `false` for
+/// private/incognito tabs.
+pub fn apply_autofill_settings(webview: &WebView, enabled: bool) -> Result<(), String> {
+    let settings: ICoreWebView2Settings4 = unsafe { webview.webview().Settings() }
+        .and_then(|s| s.cast())
+        .map_err(|e| format!("WebView2 autofill settings API unavailable: {e}"))?;
+    unsafe { settings.SetIsGeneralAutofillEnabled(enabled) }
+        .map_err(|e| format!("SetIsGeneralAutofillEnabled failed: {e}"))?;
+    unsafe { settings.SetIsPasswordAutosaveEnabled(enabled) }
+        .map_err(|e| format!("SetIsPasswordAutosaveEnabled failed: {e}"))
+}
+
+/// Clears saved passwords and general form autofill data for the profile.
+pub fn clear_autofill_data(
+    webview: &WebView,
+    on_done: impl FnOnce(Result<(), String>) + 'static,
+) -> Result<(), String> {
+    let core13: ICoreWebView2_13 = webview
+        .webview()
+        .cast()
+        .map_err(|e| format!("WebView2 profile API unavailable: {e}"))?;
+    let profile2: ICoreWebView2Profile2 = unsafe { core13.Profile() }
+        .and_then(|profile| profile.cast())
+        .map_err(|e| format!("WebView2 ClearBrowsingData API unavailable: {e}"))?;
+    let slot = Rc::new(RefCell::new(Some(on_done)));
+    let callback_slot = Rc::clone(&slot);
+    let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+        if let Some(cb) = callback_slot.borrow_mut().take() {
+            cb(result.map_err(|e| format!("Could not clear autofill data: {e}")));
+        }
+        Ok(())
+    }));
+    let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE
+        | COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL;
+    unsafe { profile2.ClearBrowsingData(kinds, &handler) }
+        .map_err(|e| format!("ClearBrowsingData (autofill) failed: {e}"))
+}

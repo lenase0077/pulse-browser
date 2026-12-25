@@ -132,8 +132,10 @@ try {
     if (-not $historyButton) { throw 'Missing History button' }
     Invoke-Control $historyButton
     $historyToggle = Wait-Until { Find-AutomationId $root 'history-toggle' } 'history toggle'
-    $historyToggle.SetFocus()
-    [System.Windows.Forms.SendKeys]::SendWait(' ')
+    if (-not (Get-ToggleState $historyToggle)) {
+        $historyToggle.SetFocus()
+        [System.Windows.Forms.SendKeys]::SendWait(' ')
+    }
     $null = Wait-Until { if (Get-ToggleState $historyToggle) { return $true } $null } 'history enabled'
     $reload = Find-Name $root 'Reload'
     if (-not $reload) { throw 'Missing Reload button' }

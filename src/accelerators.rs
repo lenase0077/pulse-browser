@@ -14,6 +14,7 @@ use wry::{WebView, WebViewExtWindows};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcceleratorAction {
     NewTab,
+    NewWindow,
     ReopenClosed,
     NewPrivateTab,
     CloseActive,
@@ -60,6 +61,7 @@ pub fn classify_accelerator(
     if ctrl && !alt && !shift {
         return match vk {
             0x54 => Some(AcceleratorAction::NewTab),                 // T
+            0x4E => Some(AcceleratorAction::NewWindow),              // N
             0x57 | 0x73 => Some(AcceleratorAction::CloseActive),     // W / F4
             0x4C => Some(AcceleratorAction::FocusAddress),           // L
             0x4B => Some(AcceleratorAction::TogglePanel("command")), // K
@@ -188,6 +190,10 @@ mod tests {
         assert_eq!(
             classify_accelerator(b'T' as u32, true, false, true, false),
             Some(AcceleratorAction::ReopenClosed)
+        );
+        assert_eq!(
+            classify_accelerator(b'N' as u32, true, false, false, false),
+            Some(AcceleratorAction::NewWindow)
         );
         assert_eq!(
             classify_accelerator(b'N' as u32, true, false, true, false),

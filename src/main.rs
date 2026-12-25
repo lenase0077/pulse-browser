@@ -41,7 +41,7 @@ use pulse_browser::history::{History, HistoryError};
 use pulse_browser::import::{self, BrowserSource};
 use pulse_browser::preferences::{
     ALLOWED_SLEEP_SECS, Density, LayoutMode, MAX_DRAWER_WIDTH, MIN_DRAWER_WIDTH, Preferences,
-    PreferencesError, SearchEngine, ThemePalette, ThemePreset, TrackingPrevention,
+    PreferencesError, SearchEngine, ThemePalette, ThemePreset, TrackingPrevention, WallpaperPreset,
     validate_hex_color,
 };
 use pulse_browser::session::{self, Session, SessionError};
@@ -143,6 +143,7 @@ const START_PAGE_URL: &str = "https://pulse-home.localhost/";
 const HOME: &str = START_PAGE_URL;
 const CHROME_URL: &str = "pulse://localhost/";
 const CHROME_DRAWER_URL: &str = "pulse://localhost/drawer";
+const CHROME_SETTINGS_URL: &str = "pulse://localhost/settings";
 /// Upper bound for one IPC body. Chrome commands are tiny; anything larger is
 /// not a legitimate request.
 const MAX_IPC_BYTES: usize = 4096;
@@ -269,8 +270,18 @@ struct PreferencesState<'a> {
     tracking_prevention: &'static str,
     https_first: bool,
     clear_cookies_on_exit: bool,
+    password_autosave: bool,
+    remember_history: bool,
     show_bookmarks_bar: bool,
     drawer_width: u32,
+    wallpaper_preset: &'static str,
+    wallpaper_blur: u8,
+    wallpaper_dim: u8,
+    has_custom_wallpaper: bool,
+    widget_clock: bool,
+    widget_stats: bool,
+    widget_note: bool,
+    widget_note_text: String,
     importers: Vec<ImporterOption>,
     palette: ThemePalette,
     writable: bool,
@@ -382,8 +393,11 @@ enum BrowserEvent {
     /// Profile cookie/site-data cleanup completed.
     #[cfg(windows)]
     BrowsingDataCleared(Result<(), String>),
+    #[cfg(windows)]
+    AutofillDataCleared(Result<(), String>),
     /// Native file picker returned an optional `bookmarks.html` path.
     HtmlBookmarkImportPicked(Option<PathBuf>),
+    WallpaperPicked(Option<PathBuf>),
     /// Real PNG favicon fetched for a tab as a `data:image/png;base64,...` URI.
     #[cfg(windows)]
     FaviconChanged {
@@ -418,6 +432,10 @@ struct App {
     drawer_ready: bool,
     drawer_panel: DrawerPanel,
     pending_customize_tab: Option<&'static str>,
+    settings_webview: Option<WebView>,
+    settings_open: bool,
+    settings_ready: bool,
+    pending_settings_section: Option<&'static str>,
     drawer_width: u32,
     /// Tab model. The active tab is tracked by [`TabId`], never by index.
     tabs: Tabs,
@@ -476,6 +494,10 @@ struct App {
     /// Per-tab and session-total blocked request counts.
     shield_blocked_counts: HashMap<TabId, u64>,
     shield_total_blocked: u64,
+    shield_total_blocked_shared: Arc<AtomicU64>,
+    tabs_telemetry: Arc<RwLock<(usize, usize)>>,
+    wallpaper_path: PathBuf,
+    wallpaper_bytes: Arc<RwLock<Option<Vec<u8>>>>,
     /// Last time `push_shield` was sent during a burst of blocked trackers.
     last_shield_push: Option<Instant>,
     /// Cached installed Chromium bookmark importers detected once at startup.
@@ -724,7 +746,7 @@ fn is_chrome_url(value: &str) -> bool {
         return false;
     };
     is_chrome_origin(value)
-        && matches!(url.path(), "/" | "/index.html" | "/drawer")
+        && matches!(url.path(), "/" | "/index.html" | "/drawer" | "/settings")
         && url.query().is_none()
         && url.fragment().is_none()
 }
@@ -1412,11 +1434,59 @@ impl App {
         let prefs = Arc::clone(&self.preferences);
         let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
         let host_favicons = Arc::clone(&self.host_favicons);
+        let wallpaper_bytes = Arc::clone(&self.wallpaper_bytes);
+        let shield_engine_for_home = Arc::clone(&self.shield_engine);
+        let shield_total_for_home = Arc::clone(&self.shield_total_blocked_shared);
+        let telemetry_for_home = Arc::clone(&self.tabs_telemetry);
         #[cfg(debug_assertions)]
         let dev_ui = self.dev_ui.clone();
         let page = builder
             .with_custom_protocol("pulse-home".into(), move |_id, request| {
-                let theme_css = prefs.read().map(|p| p.start_page_css()).unwrap_or_default();
+                let uri_str = request.uri().to_string();
+                let method = request.method().as_str();
+                let body = request.body().as_slice();
+                if start_page::is_exact_wallpaper_request(method, &uri_str, body) {
+                    let wp = wallpaper_bytes.read().ok().and_then(|g| g.clone());
+                    return start_page::build_wallpaper_response(
+                        wp.as_deref(),
+                        method,
+                        &uri_str,
+                        body,
+                    );
+                }
+                let (theme_css, wallpaper_preset, show_clock, show_stats, show_note, note_text) =
+                    prefs
+                        .read()
+                        .map(|p| {
+                            (
+                                p.start_page_css(),
+                                p.wallpaper_preset.id(),
+                                p.widget_clock,
+                                p.widget_stats,
+                                p.widget_note,
+                                p.widget_note_text.clone(),
+                            )
+                        })
+                        .unwrap_or_default();
+                let has_custom_wallpaper = wallpaper_bytes.read().is_ok_and(|g| g.is_some());
+                let (loaded_tabs, sleeping_tabs) =
+                    telemetry_for_home.read().map(|t| *t).unwrap_or((1, 0));
+                let shield_rules = shield_engine_for_home
+                    .read()
+                    .map(|e| e.rule_count())
+                    .unwrap_or(0);
+                let widgets = start_page::StartPageWidgets {
+                    show_clock,
+                    show_stats,
+                    show_note,
+                    note_text,
+                    blocked_total: shield_total_for_home.load(Ordering::Relaxed),
+                    shield_rules,
+                    loaded_tabs,
+                    sleeping_tabs,
+                    wallpaper_preset,
+                    has_custom_wallpaper,
+                };
                 let dial_html = match (speed_dial.read(), host_favicons.read()) {
                     (Ok(list), Ok(icons)) => start_page::render_speed_dial_html(&list, &icons),
                     _ => String::new(),
@@ -1425,22 +1495,18 @@ impl App {
                 if let Some(ref paths) = dev_ui {
                     let bytes =
                         dev_ui::read_asset_bytes(&paths.start, include_bytes!("start.html"));
-                    return start_page::build_start_page_response(
-                        &bytes,
-                        &theme_css,
-                        &dial_html,
-                        request.method().as_str(),
-                        &request.uri().to_string(),
-                        request.body().as_slice(),
+                    return start_page::build_start_page_response_with_widgets(
+                        &bytes, &theme_css, &dial_html, &widgets, method, &uri_str, body,
                     );
                 }
-                start_page::build_start_page_response(
+                start_page::build_start_page_response_with_widgets(
                     include_bytes!("start.html"),
                     &theme_css,
                     &dial_html,
-                    request.method().as_str(),
-                    &request.uri().to_string(),
-                    request.body().as_slice(),
+                    &widgets,
+                    method,
+                    &uri_str,
+                    body,
                 )
             })
             .build_as_child(window)
@@ -1506,6 +1572,14 @@ impl App {
                 None
             }
         };
+
+        #[cfg(windows)]
+        {
+            let autosave_enabled = !is_private && self.current_password_autosave();
+            if let Err(error) = privacy_webview::apply_autofill_settings(&page, autosave_enabled) {
+                eprintln!("Could not apply autofill settings: {error}");
+            }
+        }
 
         #[cfg(windows)]
         let favicon_sub = match favicon_webview::attach(&page, move |data_uri| {
@@ -1608,8 +1682,12 @@ impl App {
     /// Shows exactly the active tab and hides the rest.
     fn sync_visibility(&self) {
         let active = self.tabs.active_id();
+        let show_settings = self.settings_open && !self.is_fullscreen;
         for (id, page) in &self.pages {
-            let _ = page.set_visible(*id == active);
+            let _ = page.set_visible(!show_settings && *id == active);
+        }
+        if let Some(settings) = &self.settings_webview {
+            let _ = settings.set_visible(show_settings);
         }
     }
 
@@ -1622,6 +1700,36 @@ impl App {
 
     fn current_show_bookmarks_bar(&self) -> bool {
         self.preferences.read().is_ok_and(|p| p.show_bookmarks_bar)
+    }
+
+    fn current_password_autosave(&self) -> bool {
+        self.preferences
+            .read()
+            .map(|p| p.password_autosave)
+            .unwrap_or(true)
+    }
+
+    fn spawn_new_window(&self, url: Option<&str>) -> bool {
+        let Ok(exe) = std::env::current_exe() else {
+            self.set_status("Could not locate browser executable");
+            return false;
+        };
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg("--new-window");
+        if let Some(u) = url.filter(|s| is_allowed_page_url(s)) {
+            cmd.arg("--url").arg(u);
+        }
+        match cmd.spawn() {
+            Ok(_) => {
+                self.set_status("Opened new window");
+                true
+            }
+            Err(error) => {
+                eprintln!("Could not open new window: {error}");
+                self.set_status("Could not open new window");
+                false
+            }
+        }
     }
 
     fn spawn_shield_list_update(&mut self, silent: bool, delay: Duration) {
@@ -1750,6 +1858,131 @@ impl App {
         {
             let _ = drawer.evaluate_script(script);
         }
+        if self.settings_ready
+            && let Some(settings) = &self.settings_webview
+        {
+            let _ = settings.evaluate_script(script);
+        }
+    }
+
+    fn ensure_settings_webview(&mut self) -> Result<(), String> {
+        if self.settings_webview.is_some() {
+            return Ok(());
+        }
+        let window = self
+            .window
+            .as_ref()
+            .ok_or_else(|| "window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let proxy = self.proxy.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("pulse".into(), move |_id, _request| {
+                let body = include_bytes!("settings.html").to_vec();
+                Response::builder()
+                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(HeaderName::from_static("cache-control"), "no-store")
+                    .body(body.into())
+                    .expect("static response is valid")
+            })
+            .with_url(CHROME_SETTINGS_URL)
+            .with_bounds(page_bounds(
+                size.width,
+                size.height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+                0,
+            ))
+            .with_visible(false)
+            .with_download_started_handler(|_url, _path| false)
+            .with_permission_handler(|_kind| PermissionResponse::Deny)
+            .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+            .with_ipc_handler(move |request| {
+                if !is_chrome_origin(&request.uri().to_string()) {
+                    return;
+                }
+                if request.body().len() > MAX_IPC_BYTES {
+                    return;
+                }
+                let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+            })
+            .with_navigation_handler(|url| is_chrome_url(&url));
+        #[cfg(windows)]
+        let builder = builder.with_browser_accelerator_keys(false);
+        let settings = builder
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+        self.settings_webview = Some(settings);
+        Ok(())
+    }
+
+    fn push_settings_state(&mut self) {
+        if !self.settings_ready {
+            return;
+        }
+        self.push_preferences();
+        self.push_performance();
+        self.push_history();
+        self.push_shield();
+        self.push_site_permissions();
+        if let Some(section) = self.pending_settings_section.take()
+            && let Some(settings) = &self.settings_webview
+            && let Ok(section_json) = serde_json::to_string(section)
+        {
+            let _ =
+                settings.evaluate_script(&format!("window.setSettingsSection?.({section_json})"));
+        }
+    }
+
+    fn open_settings(&mut self, section: Option<&'static str>) {
+        if let Err(error) = self.ensure_settings_webview() {
+            eprintln!("Could not open settings: {error}");
+            self.set_status("Settings could not be opened");
+            return;
+        }
+        if self.drawer_panel != DrawerPanel::None {
+            self.drawer_panel = DrawerPanel::None;
+            if let Some(chrome) = &self.chrome {
+                let _ = chrome.evaluate_script("window.syncDrawerState?.(\"\")");
+            }
+        }
+        if self.panel_mode != PanelMode::Closed {
+            self.set_panel_mode(PanelMode::Closed);
+        }
+        self.settings_open = true;
+        if let Some(sec) = section {
+            if self.settings_ready {
+                self.pending_settings_section = None;
+                if let Some(settings) = &self.settings_webview
+                    && let Ok(section_json) = serde_json::to_string(sec)
+                {
+                    let _ = settings
+                        .evaluate_script(&format!("window.setSettingsSection?.({section_json})"));
+                }
+            } else {
+                self.pending_settings_section = Some(sec);
+            }
+        }
+        self.relayout();
+        self.sync_visibility();
+        if self.settings_ready {
+            self.push_settings_state();
+        }
+        if let Some(settings) = &self.settings_webview {
+            let _ = settings.focus();
+        }
+    }
+
+    fn close_settings(&mut self) {
+        if !self.settings_open {
+            return;
+        }
+        self.settings_open = false;
+        self.relayout();
+        self.sync_visibility();
+        self.focus_active_page();
     }
 
     fn ensure_drawer(&mut self) -> Result<(), String> {
@@ -1868,6 +2101,9 @@ impl App {
             if let Some(drawer) = &self.drawer {
                 let _ = drawer.set_visible(false);
             }
+            if let Some(settings) = &self.settings_webview {
+                let _ = settings.set_visible(false);
+            }
             let full = Rect {
                 position: LogicalPosition::new(0, 0).into(),
                 size: LogicalSize::new(width.max(1), height.max(1)).into(),
@@ -1900,6 +2136,10 @@ impl App {
         );
         for page_view in self.pages.values() {
             let _ = page_view.set_bounds(page);
+        }
+        if let Some(settings) = &self.settings_webview {
+            let _ = settings.set_bounds(page);
+            let _ = settings.set_visible(self.settings_open);
         }
         if let Some(drawer) = &self.drawer {
             if dw > 0 {
@@ -2128,8 +2368,18 @@ impl App {
             tracking_prevention: prefs.tracking_prevention.id(),
             https_first: prefs.https_first,
             clear_cookies_on_exit: prefs.clear_cookies_on_exit,
+            password_autosave: prefs.password_autosave,
+            remember_history: prefs.remember_history,
             show_bookmarks_bar: prefs.show_bookmarks_bar,
             drawer_width: prefs.drawer_width,
+            wallpaper_preset: prefs.wallpaper_preset.id(),
+            wallpaper_blur: prefs.wallpaper_blur,
+            wallpaper_dim: prefs.wallpaper_dim,
+            has_custom_wallpaper: self.wallpaper_bytes.read().is_ok_and(|g| g.is_some()),
+            widget_clock: prefs.widget_clock,
+            widget_stats: prefs.widget_stats,
+            widget_note: prefs.widget_note,
+            widget_note_text: prefs.widget_note_text.clone(),
             importers: self.detected_importers.clone(),
             palette: prefs.palette(),
             writable: self.preferences_writable,
@@ -2149,6 +2399,9 @@ impl App {
         let unloaded = total_tabs.saturating_sub(self.pages.len());
         let sleeping_tabs = (unloaded + self.suspended_tabs.len()).min(total_tabs);
         let loaded_tabs = total_tabs.saturating_sub(sleeping_tabs);
+        if let Ok(mut t) = self.tabs_telemetry.write() {
+            *t = (loaded_tabs, sleeping_tabs);
+        }
         let state = PerformanceState {
             total_tabs,
             loaded_tabs,
@@ -2422,6 +2675,7 @@ impl App {
         self.last_active.insert(previous_active, now);
         self.last_active.insert(id, now);
         self.pages.insert(id, page);
+        self.settings_open = false;
         self.sync_visibility();
         self.push_ui(true);
         Ok(())
@@ -2623,6 +2877,14 @@ impl App {
         }
         self.history_enabled = enabled;
         self.history_generation.fetch_add(1, Ordering::AcqRel);
+        if self.preferences_writable {
+            self.update_preferences(
+                |prefs| {
+                    prefs.remember_history = enabled;
+                },
+                false,
+            );
+        }
         self.push_history();
         self.set_history_status(if enabled {
             "History recording enabled"
@@ -2847,6 +3109,7 @@ impl App {
         self.last_active.insert(previous_active, now);
         self.last_active.insert(id, now);
         self.pages.insert(id, page);
+        self.settings_open = false;
         self.sync_visibility();
         self.push_ui(true);
         Ok(())
@@ -2889,6 +3152,7 @@ impl App {
             #[cfg(windows)]
             let _ = privacy_webview::resume(page);
         }
+        self.settings_open = false;
         self.sync_visibility();
         self.push_ui(true);
         Ok(())
@@ -3736,6 +4000,214 @@ impl App {
                     }
                 }
             }
+            "prefs.set_password_autosave" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.password_autosave = enabled;
+                    },
+                    false,
+                );
+                #[cfg(windows)]
+                for (&id, page) in &self.pages {
+                    if !self.private_tabs.contains(&id)
+                        && let Err(error) = privacy_webview::apply_autofill_settings(page, enabled)
+                    {
+                        eprintln!("Could not update autofill settings: {error}");
+                    }
+                }
+                self.set_status(if enabled {
+                    "Password autosave & autofill enabled"
+                } else {
+                    "Password autosave & autofill disabled"
+                });
+            }
+            "prefs.set_wallpaper_preset" => {
+                let Some(preset) = WallpaperPreset::parse_id(&command.value) else {
+                    return;
+                };
+                self.update_preferences(
+                    |prefs| {
+                        prefs.wallpaper_preset = preset;
+                    },
+                    true,
+                );
+            }
+            "prefs.set_wallpaper_blur" => {
+                let Ok(blur) = command.value.trim().parse::<u8>() else {
+                    return;
+                };
+                let clamped = blur.min(24);
+                self.update_preferences(
+                    |prefs| {
+                        prefs.wallpaper_blur = clamped;
+                    },
+                    true,
+                );
+            }
+            "prefs.set_wallpaper_dim" => {
+                let Ok(dim) = command.value.trim().parse::<u8>() else {
+                    return;
+                };
+                let clamped = dim.clamp(20, 85);
+                self.update_preferences(
+                    |prefs| {
+                        prefs.wallpaper_dim = clamped;
+                    },
+                    true,
+                );
+            }
+            "wallpaper.pick" => {
+                let proxy = self.proxy.clone();
+                thread::spawn(move || {
+                    let ps_script = "Add-Type -AssemblyName System.Windows.Forms; \
+                        $dlg = New-Object System.Windows.Forms.OpenFileDialog; \
+                        $dlg.Title = 'Choose Start Page Wallpaper'; \
+                        $dlg.Filter = 'Image files (*.png;*.jpg;*.jpeg;*.webp)|*.png;*.jpg;*.jpeg;*.webp'; \
+                        if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { \
+                          Write-Output $dlg.FileName \
+                        }";
+                    let mut cmd = std::process::Command::new("powershell");
+                    cmd.args([
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-STA",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-Command",
+                        ps_script,
+                    ]);
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::process::CommandExt;
+                        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                        cmd.creation_flags(CREATE_NO_WINDOW);
+                    }
+                    let picked = cmd.output().ok().and_then(|out| {
+                        if !out.status.success() {
+                            return None;
+                        }
+                        let text = String::from_utf8(out.stdout).ok()?;
+                        let trimmed = text.trim();
+                        (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+                    });
+                    let _ = proxy.send_event(BrowserEvent::WallpaperPicked(picked));
+                });
+            }
+            "wallpaper.clear" => {
+                let _ = std::fs::remove_file(&self.wallpaper_path);
+                if let Ok(mut wp) = self.wallpaper_bytes.write() {
+                    *wp = None;
+                }
+                self.update_preferences(
+                    |prefs| {
+                        if prefs.wallpaper_preset == WallpaperPreset::Custom {
+                            prefs.wallpaper_preset = WallpaperPreset::PulseGrid;
+                        }
+                    },
+                    true,
+                );
+                self.set_status("Custom wallpaper removed");
+            }
+            "prefs.set_widget_clock" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(|prefs| prefs.widget_clock = enabled, true);
+            }
+            "prefs.set_widget_stats" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(|prefs| prefs.widget_stats = enabled, true);
+            }
+            "prefs.set_widget_note" => {
+                let enabled = match command.value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return,
+                };
+                self.update_preferences(|prefs| prefs.widget_note = enabled, true);
+            }
+            "prefs.set_widget_note_text" => {
+                let cleaned: String = command.value.trim().chars().take(280).collect();
+                self.update_preferences(|prefs| prefs.widget_note_text = cleaned.clone(), true);
+                self.set_status("Quick note saved");
+            }
+            "privacy.clear_autofill" =>
+            {
+                #[cfg(windows)]
+                if let Some(chrome) = &self.chrome {
+                    let proxy = self.proxy.clone();
+                    self.set_status("Clearing saved passwords & autofill...");
+                    if let Err(error) = privacy_webview::clear_autofill_data(chrome, move |res| {
+                        let _ = proxy.send_event(BrowserEvent::AutofillDataCleared(res));
+                    }) {
+                        self.set_status(&error);
+                    }
+                }
+            }
+            "settings.ready" => {
+                self.settings_ready = true;
+                self.push_settings_state();
+            }
+            "settings.open" => {
+                let section = match command.value.trim() {
+                    "appearance" => Some("appearance"),
+                    "performance" => Some("performance"),
+                    "shield" => Some("shield"),
+                    "privacy" => Some("privacy"),
+                    "browsing" => Some("browsing"),
+                    "bookmarks" => Some("bookmarks"),
+                    "about" => Some("about"),
+                    _ => None,
+                };
+                self.open_settings(section);
+            }
+            "settings.toggle" => {
+                if self.settings_open {
+                    self.close_settings();
+                } else {
+                    self.open_settings(None);
+                }
+            }
+            "settings.close" => {
+                self.close_settings();
+            }
+            "window.new" => {
+                let raw = command.value.trim();
+                let target = (!raw.is_empty() && is_allowed_page_url(raw)).then_some(raw);
+                self.spawn_new_window(target);
+            }
+            "tab.move_to_new_window" => {
+                let target_id = if command.value.trim().is_empty() {
+                    self.tabs.active_id()
+                } else if let Some(id) = parse_tab_id(&command.value) {
+                    id
+                } else {
+                    return;
+                };
+                let url = self
+                    .tabs
+                    .get(target_id)
+                    .map(|t| t.url().to_string())
+                    .filter(|u| is_allowed_page_url(u));
+                if self.spawn_new_window(url.as_deref())
+                    && self.tabs.len() > 1
+                    && !self.pinned_tabs.contains(&target_id)
+                    && self.close_tab(target_id)
+                {
+                    self.save_session();
+                }
+            }
             "bookmarks.import" => {
                 let Some(source) = BrowserSource::parse_id(&command.value) else {
                     self.set_status("Unknown browser import source");
@@ -4496,6 +4968,8 @@ impl ApplicationHandler<BrowserEvent> for App {
                 }
                 *self.shield_blocked_counts.entry(tab).or_insert(0) += 1;
                 self.shield_total_blocked = self.shield_total_blocked.saturating_add(1);
+                self.shield_total_blocked_shared
+                    .store(self.shield_total_blocked, Ordering::Relaxed);
                 if tab == self.tabs.active_id() {
                     let now = Instant::now();
                     let due = self
@@ -4577,6 +5051,9 @@ impl ApplicationHandler<BrowserEvent> for App {
                 use accelerators::AcceleratorAction as A;
                 match action {
                     A::NewTab => self.handle_command(r#"{"action":"add","value":""}"#),
+                    A::NewWindow => {
+                        let _ = self.spawn_new_window(None);
+                    }
                     A::ReopenClosed => {
                         self.handle_command(r#"{"action":"reopen_closed","value":""}"#)
                     }
@@ -4641,7 +5118,13 @@ impl ApplicationHandler<BrowserEvent> for App {
                         ));
                     }
                     A::TogglePanel(panel) => {
-                        if let Some(chrome) = &self.chrome {
+                        if panel == "customize" && self.current_layout() == LayoutMode::Top {
+                            if self.settings_open {
+                                self.close_settings();
+                            } else {
+                                self.open_settings(None);
+                            }
+                        } else if let Some(chrome) = &self.chrome {
                             let _ = chrome.focus();
                             let _ = chrome.evaluate_script(&format!(
                                 "window.togglePanelFromNative?.(\"{panel}\")"
@@ -4755,6 +5238,11 @@ impl ApplicationHandler<BrowserEvent> for App {
                 Ok(()) => self.set_status("Cookies & site data cleared"),
                 Err(error) => self.set_status(&error),
             },
+            #[cfg(windows)]
+            BrowserEvent::AutofillDataCleared(result) => match result {
+                Ok(()) => self.set_status("Saved passwords & autofill cleared"),
+                Err(error) => self.set_status(&error),
+            },
             BrowserEvent::HtmlBookmarkImportPicked(picked) => {
                 let Some(path) = picked else {
                     return;
@@ -4763,6 +5251,44 @@ impl ApplicationHandler<BrowserEvent> for App {
                     Ok(list) => self.commit_imported_bookmarks(list, "HTML file"),
                     Err(error) => self.set_bookmarks_status(&error),
                 }
+            }
+            BrowserEvent::WallpaperPicked(picked) => {
+                let Some(path) = picked else {
+                    return;
+                };
+                let Ok(meta) = std::fs::metadata(&path) else {
+                    self.set_status("Could not read selected wallpaper");
+                    return;
+                };
+                if !meta.is_file() || meta.len() > start_page::MAX_WALLPAPER_BYTES as u64 {
+                    self.set_status("Wallpaper must be a PNG/JPEG/WebP under 6 MB");
+                    return;
+                }
+                let Ok(bytes) = std::fs::read(&path) else {
+                    self.set_status("Could not read selected wallpaper");
+                    return;
+                };
+                if start_page::detect_safe_image_mime(&bytes).is_none() {
+                    self.set_status("Unsupported wallpaper format (use PNG, JPEG, or WebP)");
+                    return;
+                }
+                if let Some(parent) = self.wallpaper_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let tmp = self.wallpaper_path.with_extension("img.tmp");
+                if std::fs::write(&tmp, &bytes).is_ok() {
+                    let _ = std::fs::rename(&tmp, &self.wallpaper_path);
+                }
+                if let Ok(mut wp) = self.wallpaper_bytes.write() {
+                    *wp = Some(bytes);
+                }
+                self.update_preferences(
+                    |prefs| {
+                        prefs.wallpaper_preset = WallpaperPreset::Custom;
+                    },
+                    true,
+                );
+                self.set_status("Custom wallpaper applied");
             }
         }
     }
@@ -4849,6 +5375,38 @@ fn build_pulse_window_icon() -> Option<Icon> {
     Icon::from_rgba(rgba, SIZE, SIZE).ok()
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+struct LaunchOptions {
+    new_window: bool,
+    initial_url: Option<String>,
+}
+
+fn parse_launch_options(args: &[String]) -> LaunchOptions {
+    let mut opts = LaunchOptions::default();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--new-window" => opts.new_window = true,
+            "--url" => {
+                if let Some(candidate) = iter.next()
+                    && opts.initial_url.is_none()
+                    && is_allowed_page_url(candidate.trim())
+                {
+                    opts.initial_url = Some(candidate.trim().to_string());
+                }
+            }
+            other if !other.starts_with('-') => {
+                let trimmed = other.trim();
+                if opts.initial_url.is_none() && is_allowed_page_url(trimmed) {
+                    opts.initial_url = Some(trimmed.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    opts
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !is_allowed_page_url(HOME) {
         return Err("HOME must be an allowed page URL without userinfo".into());
@@ -4857,13 +5415,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data_directory = std::env::var_os("LOCALAPPDATA")
         .map(|base| PathBuf::from(base).join("Pulse Browser"))
         .ok_or("LOCALAPPDATA is required to store browser data")?;
-    let mut session_path = Some(data_directory.join("session.json"));
-    let mut tabs = Tabs::new(HOME);
+    let launch_args: Vec<String> = std::env::args().skip(1).collect();
+    let launch = parse_launch_options(&launch_args);
+    let mut session_path = if launch.new_window {
+        None
+    } else {
+        Some(data_directory.join("session.json"))
+    };
+    let mut tabs = Tabs::new(launch.initial_url.as_deref().unwrap_or(HOME));
     if let Some(path) = &session_path {
         match session::load_session(path) {
             Ok(saved) => {
                 tabs = tabs_from_restored(saved.tabs);
                 let _ = tabs.select_index(saved.active_index);
+                if let Some(url) = &launch.initial_url {
+                    let id = tabs.add(url);
+                    let _ = tabs.select(id);
+                }
             }
             Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
@@ -4878,6 +5446,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (bookmarks, bookmarks_writable, bookmarks_error) = load_startup_bookmarks(&bookmarks_path);
     let favicons_path = data_directory.join("favicons.json");
     let host_favicons = Arc::new(RwLock::new(load_host_favicons(&favicons_path)));
+    let wallpaper_path = data_directory.join("wallpaper.img");
+    let initial_wallpaper = std::fs::metadata(&wallpaper_path)
+        .ok()
+        .filter(|m| m.is_file() && m.len() <= start_page::MAX_WALLPAPER_BYTES as u64)
+        .and_then(|_| std::fs::read(&wallpaper_path).ok())
+        .filter(|b| start_page::detect_safe_image_mime(b).is_some());
+    let wallpaper_bytes = Arc::new(RwLock::new(initial_wallpaper));
     let speed_dial_bookmarks = Arc::new(RwLock::new(bookmarks.bookmarks.clone()));
     // History path. No save on startup. Default OFF every launch. `navigation::`
     // `history_generation` shared `Arc<AtomicU64>`, `0` disabled.
@@ -4915,6 +5490,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let initial_drawer_width = preferences.drawer_width;
+    let initial_history_enabled = history_writable && preferences.remember_history;
+    let initial_history_generation = if initial_history_enabled { 1 } else { 0 };
     let mut app = App {
         proxy: event_loop.create_proxy(),
         window: None,
@@ -4923,6 +5500,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         drawer_ready: false,
         drawer_panel: DrawerPanel::None,
         pending_customize_tab: None,
+        settings_webview: None,
+        settings_open: false,
+        settings_ready: false,
+        pending_settings_section: None,
         drawer_width: initial_drawer_width,
         tabs,
         pages: HashMap::new(),
@@ -4959,6 +5540,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         allow_downloads_flag,
         shield_blocked_counts: HashMap::new(),
         shield_total_blocked: 0,
+        shield_total_blocked_shared: Arc::new(AtomicU64::new(0)),
+        tabs_telemetry: Arc::new(RwLock::new((1, 0))),
+        wallpaper_path,
+        wallpaper_bytes,
         last_shield_push: None,
         detected_importers: import::detect_installed_browsers()
             .into_iter()
@@ -4976,12 +5561,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         permissions_ready: false,
         permission_completion: Arc::new(AtomicBool::new(false)),
         panel_mode: PanelMode::Closed,
-        history_enabled: false, // explicit opt-in every app launch
+        history_enabled: initial_history_enabled,
         history_path,
         history,
         history_writable,
         history_error,
-        history_generation: Arc::new(AtomicU64::new(0)),
+        history_generation: Arc::new(AtomicU64::new(initial_history_generation)),
         history_safety_disabled: HashSet::new(),
         bookmarks_path,
         bookmarks,
@@ -5424,6 +6009,9 @@ mod tests {
         assert!(is_chrome_url("pulse://localhost/"));
         assert!(is_chrome_url("pulse://localhost/drawer"));
         assert!(is_chrome_url("http://pulse.localhost/drawer"));
+        assert!(is_chrome_url("pulse://localhost/settings"));
+        assert!(is_chrome_url("http://pulse.localhost/settings"));
+        assert!(!is_chrome_url("http://pulse.localhost/settings?x=1"));
         assert!(!is_chrome_url("http://pulse.localhost/drawer?x=1"));
         assert!(!is_chrome_url("http://pulse.localhost/drawer/"));
         assert!(!is_chrome_url("http://pulse.localhost/other"));
@@ -6006,5 +6594,50 @@ mod tests {
             Some(safe_png)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_launch_options_handles_new_window_and_validates_urls() {
+        let args: Vec<String> = ["--new-window", "--url", "https://example.com/"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            parse_launch_options(&args),
+            LaunchOptions {
+                new_window: true,
+                initial_url: Some("https://example.com/".to_string()),
+            }
+        );
+
+        let pos: Vec<String> = ["https://rust-lang.org/"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(
+            parse_launch_options(&pos),
+            LaunchOptions {
+                new_window: false,
+                initial_url: Some("https://rust-lang.org/".to_string()),
+            }
+        );
+
+        let bad: Vec<String> = [
+            "--new-window",
+            "--url",
+            "javascript:alert(1)",
+            "file:///C:/Windows/win.ini",
+            "https://user:pass@example.com/",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert_eq!(
+            parse_launch_options(&bad),
+            LaunchOptions {
+                new_window: true,
+                initial_url: None,
+            }
+        );
     }
 }

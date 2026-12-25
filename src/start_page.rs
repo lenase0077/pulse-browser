@@ -29,7 +29,14 @@ pub const CANONICAL_URI: &str = "pulse-home://localhost/";
 /// Secure workaround URI used by WebView2 before Wry's revert.
 pub const WORKAROUND_URI: &str = "https://pulse-home.localhost/";
 
-const CSP: &str = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+/// Canonical URI for the custom local wallpaper image.
+pub const WALLPAPER_CANONICAL_URI: &str = "pulse-home://localhost/wallpaper";
+/// Workaround URI for the custom local wallpaper image on Windows WebView2.
+pub const WALLPAPER_WORKAROUND_URI: &str = "https://pulse-home.localhost/wallpaper";
+/// Upper bound for a user-supplied custom wallpaper image (6 MiB).
+pub const MAX_WALLPAPER_BYTES: usize = 6 * 1024 * 1024;
+
+const CSP: &str = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const MAX_PNG_DATA_URI_BYTES: usize = 48 * 1024;
 const PNG_DATA_URI_PREFIX: &str = "data:image/png;base64,";
 const NO_STORE: &str = "no-store";
@@ -208,6 +215,244 @@ fn escape_html(raw: &str) -> String {
     out
 }
 
+/// Pure check for exact wallpaper asset requests on the offline start origin.
+pub fn is_exact_wallpaper_request(method: &str, uri: &str, body: &[u8]) -> bool {
+    method == "GET"
+        && body.is_empty()
+        && (uri == WALLPAPER_CANONICAL_URI || uri == WALLPAPER_WORKAROUND_URI)
+}
+
+/// Detects safe raster image MIME types from magic bytes only (PNG, JPEG, WebP).
+/// Rejects SVG, HTML, and unknown formats.
+pub fn detect_safe_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 8 && bytes[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
+        return Some("image/png");
+    }
+    if bytes.len() >= 3 && bytes[..3] == [0xFF, 0xD8, 0xFF] {
+        return Some("image/jpeg");
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    None
+}
+
+/// Builds a response for the user's validated local wallpaper bytes.
+pub fn build_wallpaper_response(
+    bytes: Option<&[u8]>,
+    method: &str,
+    uri: &str,
+    body: &[u8],
+) -> Response<Cow<'static, [u8]>> {
+    if !is_exact_wallpaper_request(method, uri, body) {
+        return common_headers(
+            Response::builder().status(StatusCode::FORBIDDEN),
+            TEXT_CONTENT_TYPE,
+        )
+        .body(Cow::Borrowed(REJECTED_BODY))
+        .expect("rejected wallpaper response is valid");
+    }
+    let Some(data) = bytes.filter(|b| b.len() <= MAX_WALLPAPER_BYTES) else {
+        return common_headers(
+            Response::builder().status(StatusCode::NOT_FOUND),
+            TEXT_CONTENT_TYPE,
+        )
+        .body(Cow::Borrowed(b"No wallpaper set".as_slice()))
+        .expect("missing wallpaper response is valid");
+    };
+    let Some(mime) = detect_safe_image_mime(data) else {
+        return common_headers(
+            Response::builder().status(StatusCode::FORBIDDEN),
+            TEXT_CONTENT_TYPE,
+        )
+        .body(Cow::Borrowed(b"Unsupported wallpaper format".as_slice()))
+        .expect("bad wallpaper response is valid");
+    };
+    common_headers(Response::builder().status(StatusCode::OK), mime)
+        .body(Cow::Owned(data.to_vec()))
+        .expect("wallpaper response is valid")
+}
+
+/// Widget configuration and live telemetry rendered natively into `start.html`.
+#[derive(Debug, Clone)]
+pub struct StartPageWidgets {
+    pub show_clock: bool,
+    pub show_stats: bool,
+    pub show_note: bool,
+    pub note_text: String,
+    pub blocked_total: u64,
+    pub shield_rules: usize,
+    pub loaded_tabs: usize,
+    pub sleeping_tabs: usize,
+    pub wallpaper_preset: &'static str,
+    pub has_custom_wallpaper: bool,
+}
+
+impl Default for StartPageWidgets {
+    fn default() -> Self {
+        Self {
+            show_clock: true,
+            show_stats: true,
+            show_note: false,
+            note_text: String::new(),
+            blocked_total: 0,
+            shield_rules: 0,
+            loaded_tabs: 1,
+            sleeping_tabs: 0,
+            wallpaper_preset: "pulse-grid",
+            has_custom_wallpaper: false,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn local_clock_parts() -> (u16, u16, u16, u16, u16, u16) {
+    #[repr(C)]
+    struct SystemTimeWin {
+        year: u16,
+        month: u16,
+        day_of_week: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        milliseconds: u16,
+    }
+    unsafe extern "system" {
+        fn GetLocalTime(st: *mut SystemTimeWin);
+    }
+    let mut st = SystemTimeWin {
+        year: 0,
+        month: 1,
+        day_of_week: 0,
+        day: 1,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        milliseconds: 0,
+    };
+    unsafe { GetLocalTime(&mut st) };
+    (
+        st.hour,
+        st.minute,
+        st.day_of_week,
+        st.month,
+        st.day,
+        st.year,
+    )
+}
+
+#[cfg(not(windows))]
+fn local_clock_parts() -> (u16, u16, u16, u16, u16, u16) {
+    (12, 0, 0, 1, 1, 2026)
+}
+
+fn format_rules_compact(rules: usize) -> String {
+    if rules >= 1000 {
+        format!("{}k", rules / 1000)
+    } else {
+        rules.to_string()
+    }
+}
+
+/// Renders zero-JS Start Page gadgets (clock/greeting, Shield+RAM telemetry, quick note).
+pub fn render_widgets_html(w: &StartPageWidgets) -> String {
+    let mut out = String::new();
+    if w.show_clock {
+        let (hour, minute, dow, month, day, _year) = local_clock_parts();
+        let weekday = match dow {
+            0 => "Sunday",
+            1 => "Monday",
+            2 => "Tuesday",
+            3 => "Wednesday",
+            4 => "Thursday",
+            5 => "Friday",
+            _ => "Saturday",
+        };
+        let mon = match month {
+            1 => "Jan",
+            2 => "Feb",
+            3 => "Mar",
+            4 => "Apr",
+            5 => "May",
+            6 => "Jun",
+            7 => "Jul",
+            8 => "Aug",
+            9 => "Sep",
+            10 => "Oct",
+            11 => "Nov",
+            _ => "Dec",
+        };
+        let greeting = match hour {
+            5..=11 => "Good morning",
+            12..=17 => "Good afternoon",
+            18..=22 => "Good evening",
+            _ => "Late night session",
+        };
+        out.push_str(&format!(
+            "<div class=\"clock-gadget\" aria-label=\"Local clock\"><div class=\"clock-time\">{hour:02}:{minute:02}</div><div class=\"clock-meta\">{greeting} &middot; {weekday}, {mon} {day}</div></div>"
+        ));
+    }
+    if w.show_stats {
+        let rules_str = format_rules_compact(w.shield_rules);
+        out.push_str(&format!(
+            "<div class=\"stats-gadget\" aria-label=\"Browser status\"><span class=\"gadget-pill\"><span class=\"gadget-dot is-shield\"></span>Shield: <strong>{}</strong> blocked &middot; {} rules</span><span class=\"gadget-pill\"><span class=\"gadget-dot is-ram\"></span>Tabs: <strong>{}</strong> active &middot; <strong>{}</strong> sleeping</span></div>",
+            w.blocked_total, rules_str, w.loaded_tabs, w.sleeping_tabs
+        ));
+    }
+    if w.show_note && !w.note_text.trim().is_empty() {
+        out.push_str(&format!(
+            "<aside class=\"note-gadget\" aria-label=\"Quick note\"><span class=\"note-label\">Note</span><p class=\"note-body\">{}</p></aside>",
+            escape_html(w.note_text.trim())
+        ));
+    }
+    out
+}
+
+/// Replaces `<!-- PULSE_WIDGETS -->` and `data-wallpaper="pulse-grid"` in `html`.
+pub fn inject_widgets_and_wallpaper(
+    html: &[u8],
+    widgets_html: &str,
+    wallpaper_attr: &str,
+) -> Vec<u8> {
+    const WIDGET_MARKER: &[u8] = b"<!-- PULSE_WIDGETS -->";
+    const WP_DEFAULT: &[u8] = b"data-wallpaper=\"pulse-grid\"";
+    let safe_wp = match wallpaper_attr {
+        "pulse-grid" | "nebula" | "cyber-wave" | "obsidian" | "custom" => wallpaper_attr,
+        _ => "pulse-grid",
+    };
+    let mut out = if let Some(pos) = html
+        .windows(WIDGET_MARKER.len())
+        .position(|w| w == WIDGET_MARKER)
+    {
+        let mut buf = Vec::with_capacity(html.len() + widgets_html.len());
+        buf.extend_from_slice(&html[..pos]);
+        buf.extend_from_slice(widgets_html.as_bytes());
+        buf.extend_from_slice(&html[pos + WIDGET_MARKER.len()..]);
+        buf
+    } else {
+        html.to_vec()
+    };
+    if let Some(pos) = out.windows(WP_DEFAULT.len()).position(|w| w == WP_DEFAULT) {
+        let replacement = format!("data-wallpaper=\"{safe_wp}\"");
+        let mut buf = Vec::with_capacity(out.len() + replacement.len());
+        buf.extend_from_slice(&out[..pos]);
+        buf.extend_from_slice(replacement.as_bytes());
+        buf.extend_from_slice(&out[pos + WP_DEFAULT.len()..]);
+        out = buf;
+    }
+    out
+}
+
+fn domain_tone_index(host: &str) -> u8 {
+    let mut hash: u32 = 2166136261;
+    for b in host.bytes() {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(16777619);
+    }
+    (hash % 6) as u8
+}
+
 /// Strictly validates that `uri` is a bounded inline base64 PNG data URI.
 pub fn is_safe_png_data_uri(uri: &str) -> bool {
     if uri.len() > MAX_PNG_DATA_URI_BYTES {
@@ -284,8 +529,9 @@ pub fn render_speed_dial_html(
                 .find(|c| c.is_ascii_alphanumeric())
                 .map(|c| c.to_ascii_uppercase())
                 .unwrap_or('•');
+            let tone = domain_tone_index(clean_host);
             format!(
-                "<span class=\"dial-monogram\" aria-hidden=\"true\">{}</span>",
+                "<span class=\"dial-monogram dial-tone-{tone}\" aria-hidden=\"true\">{}</span>",
                 escape_html(&monogram.to_string())
             )
         };
@@ -317,8 +563,48 @@ pub fn inject_speed_dial(html: &[u8], dial_html: &str) -> Vec<u8> {
     out
 }
 
+/// Builds a start-page response with theme CSS variables, static Speed Dial
+/// tiles, zero-JS widgets, and wallpaper preset injected.
+#[allow(clippy::too_many_arguments)]
+pub fn build_start_page_response_with_widgets(
+    asset: &[u8],
+    css_override: &str,
+    dial_html: &str,
+    widgets: &StartPageWidgets,
+    method: &str,
+    uri: &str,
+    body: &[u8],
+) -> Response<Cow<'static, [u8]>> {
+    if !is_exact_start_request(method, uri, body) {
+        return common_headers(
+            Response::builder().status(StatusCode::FORBIDDEN),
+            TEXT_CONTENT_TYPE,
+        )
+        .body(Cow::Borrowed(REJECTED_BODY))
+        .expect("rejected response is valid");
+    }
+    let effective_wp = if widgets.wallpaper_preset == "custom" && widgets.has_custom_wallpaper {
+        "custom"
+    } else if widgets.wallpaper_preset == "custom" {
+        "pulse-grid"
+    } else {
+        widgets.wallpaper_preset
+    };
+    let themed = inject_theme_css(asset, css_override);
+    let with_widgets =
+        inject_widgets_and_wallpaper(&themed, &render_widgets_html(widgets), effective_wp);
+    let final_html = inject_speed_dial(&with_widgets, dial_html);
+    common_headers(
+        Response::builder().status(StatusCode::OK),
+        HTML_CONTENT_TYPE,
+    )
+    .body(Cow::Owned(final_html))
+    .expect("start page response is valid")
+}
+
 /// Builds a start-page response with both theme CSS variables and static
 /// Speed Dial tiles injected, preserving the exact request guard and CSP.
+#[allow(dead_code)]
 pub fn build_start_page_response(
     asset: &[u8],
     css_override: &str,
@@ -689,5 +975,61 @@ mod tests {
         assert!(!html.contains("svg+xml"));
         assert!(!html.contains("evil.example"));
         assert!(!html.contains("onerror"));
+    }
+
+    #[test]
+    fn wallpaper_validation_and_widgets_escape_untrusted_text() {
+        assert!(is_exact_wallpaper_request(
+            "GET",
+            WALLPAPER_WORKAROUND_URI,
+            b""
+        ));
+        assert!(is_exact_wallpaper_request(
+            "GET",
+            WALLPAPER_CANONICAL_URI,
+            b""
+        ));
+        assert!(!is_exact_wallpaper_request(
+            "POST",
+            WALLPAPER_WORKAROUND_URI,
+            b""
+        ));
+        assert!(!is_exact_wallpaper_request(
+            "GET",
+            "https://pulse-home.localhost/wallpaper?x=1",
+            b""
+        ));
+
+        assert_eq!(
+            detect_safe_image_mime(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]),
+            Some("image/png")
+        );
+        assert_eq!(
+            detect_safe_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            detect_safe_image_mime(b"RIFF\x00\x00\x00\x00WEBP"),
+            Some("image/webp")
+        );
+        assert_eq!(detect_safe_image_mime(b"<svg></svg>"), None);
+
+        let widgets = StartPageWidgets {
+            show_clock: true,
+            show_stats: true,
+            show_note: true,
+            note_text: "<script>alert(1)</script>".to_string(),
+            blocked_total: 42,
+            shield_rules: 165_000,
+            loaded_tabs: 3,
+            sleeping_tabs: 2,
+            wallpaper_preset: "nebula",
+            has_custom_wallpaper: false,
+        };
+        let html = render_widgets_html(&widgets);
+        assert!(html.contains("clock-gadget"));
+        assert!(html.contains("165k rules"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
     }
 }

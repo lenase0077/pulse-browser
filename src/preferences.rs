@@ -28,6 +28,53 @@ fn default_drawer_width() -> u32 {
     DEFAULT_DRAWER_WIDTH
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_wallpaper_blur() -> u8 {
+    8
+}
+
+fn default_wallpaper_dim() -> u8 {
+    55
+}
+
+/// Built-in and custom Start Page wallpaper modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WallpaperPreset {
+    #[default]
+    PulseGrid,
+    Nebula,
+    CyberWave,
+    Obsidian,
+    Custom,
+}
+
+impl WallpaperPreset {
+    pub fn parse_id(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "pulse-grid" => Some(Self::PulseGrid),
+            "nebula" => Some(Self::Nebula),
+            "cyber-wave" => Some(Self::CyberWave),
+            "obsidian" => Some(Self::Obsidian),
+            "custom" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::PulseGrid => "pulse-grid",
+            Self::Nebula => "nebula",
+            Self::CyberWave => "cyber-wave",
+            Self::Obsidian => "obsidian",
+            Self::Custom => "custom",
+        }
+    }
+}
+
 /// Supported address-bar search engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -352,9 +399,27 @@ pub struct Preferences {
     pub tracking_prevention: TrackingPrevention,
     pub https_first: bool,
     pub clear_cookies_on_exit: bool,
+    #[serde(default = "default_true")]
+    pub password_autosave: bool,
+    #[serde(default = "default_true")]
+    pub remember_history: bool,
     pub show_bookmarks_bar: bool,
     #[serde(default = "default_drawer_width")]
     pub drawer_width: u32,
+    #[serde(default)]
+    pub wallpaper_preset: WallpaperPreset,
+    #[serde(default = "default_wallpaper_blur")]
+    pub wallpaper_blur: u8,
+    #[serde(default = "default_wallpaper_dim")]
+    pub wallpaper_dim: u8,
+    #[serde(default = "default_true")]
+    pub widget_clock: bool,
+    #[serde(default = "default_true")]
+    pub widget_stats: bool,
+    #[serde(default)]
+    pub widget_note: bool,
+    #[serde(default)]
+    pub widget_note_text: String,
 }
 
 impl Default for Preferences {
@@ -374,8 +439,17 @@ impl Default for Preferences {
             tracking_prevention: TrackingPrevention::Balanced,
             https_first: true,
             clear_cookies_on_exit: false,
+            password_autosave: true,
+            remember_history: true,
             show_bookmarks_bar: false,
             drawer_width: DEFAULT_DRAWER_WIDTH,
+            wallpaper_preset: WallpaperPreset::PulseGrid,
+            wallpaper_blur: default_wallpaper_blur(),
+            wallpaper_dim: default_wallpaper_dim(),
+            widget_clock: true,
+            widget_stats: true,
+            widget_note: false,
+            widget_note_text: String::new(),
         }
     }
 }
@@ -439,6 +513,11 @@ impl Preferences {
             return Err(PreferencesError::Invalid(
                 "drawer_width must be between 260 and 640".to_string(),
             ));
+        }
+        self.wallpaper_blur = self.wallpaper_blur.min(24);
+        self.wallpaper_dim = self.wallpaper_dim.clamp(20, 85);
+        if self.widget_note_text.chars().count() > 280 {
+            self.widget_note_text = self.widget_note_text.chars().take(280).collect();
         }
         Ok(self)
     }
@@ -535,8 +614,10 @@ impl Preferences {
     pub fn start_page_css(&self) -> String {
         let p = self.palette();
         let glow_alpha = if self.glow { "0.24" } else { "0" };
+        let wp_blur = self.wallpaper_blur.min(24);
+        let wp_dim = format!("{:.2}", f32::from(self.wallpaper_dim.clamp(20, 85)) / 100.0);
         format!(
-            ":root{{--bg:{};--steel-1:{};--steel-2:{};--steel-3:{};--steel-4:{};--line:{};--line-strong:{};--text:{};--muted:{};--red:{};--accent-hot:{};--focus:{};--glow-alpha:{glow_alpha};}}",
+            ":root{{--bg:{};--steel-1:{};--steel-2:{};--steel-3:{};--steel-4:{};--line:{};--line-strong:{};--text:{};--muted:{};--red:{};--accent-hot:{};--focus:{};--glow-alpha:{glow_alpha};--wp-blur:{wp_blur}px;--wp-dim:{wp_dim};}}",
             p.bg,
             p.steel_1,
             p.steel_2,
@@ -688,14 +769,31 @@ mod tests {
             tracking_prevention: TrackingPrevention::Strict,
             https_first: false,
             clear_cookies_on_exit: true,
+            password_autosave: false,
+            remember_history: false,
             show_bookmarks_bar: true,
             drawer_width: 420,
+            wallpaper_preset: WallpaperPreset::Nebula,
+            wallpaper_blur: 12,
+            wallpaper_dim: 65,
+            widget_clock: false,
+            widget_stats: true,
+            widget_note: true,
+            widget_note_text: "Ship Pulse".to_string(),
         };
         prefs.save(&path).expect("save preferences");
         let loaded = Preferences::load(&path).expect("load preferences");
         assert_eq!(loaded.preset, ThemePreset::CyberCyan);
         assert_eq!(loaded.accent_override.as_deref(), Some("#38bdf8"));
         assert_eq!(loaded.density, Density::Compact);
+        assert!(!loaded.password_autosave);
+        assert!(!loaded.remember_history);
+        assert_eq!(loaded.wallpaper_preset, WallpaperPreset::Nebula);
+        assert_eq!(loaded.wallpaper_blur, 12);
+        assert_eq!(loaded.wallpaper_dim, 65);
+        assert!(!loaded.widget_clock);
+        assert!(loaded.widget_note);
+        assert_eq!(loaded.widget_note_text, "Ship Pulse");
         assert_eq!(loaded.layout, LayoutMode::Sidebar);
         assert!(!loaded.glow);
         assert_eq!(loaded.sleep_after_secs, 300);

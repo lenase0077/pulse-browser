@@ -114,15 +114,15 @@ const ids = [
   'history-button', 'history-panel', 'history-close', 'history-clear',
   'history-toggle', 'history-list', 'history-empty', 'history-error',
   'history-safety', 'history-safety-panel',
-  'customize-button', 'customize-panel', 'customize-close', 'prefs-error',
+  'customize-button', 'customize-panel', 'customize-close', 'open-full-settings', 'prefs-error',
   'preset-grid', 'accent-picker', 'accent-reset', 'glow-toggle',
   'density-toggle', 'sidebar-toggle', 'perf-summary', 'sleep-select', 'sleep-now',
   'address-badge', 'command-trigger', 'command-panel', 'command-input',
   'command-close', 'command-list', 'command-empty',
   'load-bar', 'zoom-badge', 'address-bookmark', 'search-engine-select',
-  'shield-badge', 'shield-toggle', 'shield-summary', 'sounds-toggle',
+  'shield-badge', 'shield-count', 'shield-toggle', 'shield-summary', 'sounds-toggle',
   'new-tab-links-toggle', 'downloads-toggle', 'tracking-select', 'https-first-toggle',
-  'clear-exit-toggle', 'clear-site-data', 'bookmarks-bar-toggle',
+  'clear-exit-toggle', 'password-autosave-toggle', 'clear-site-data', 'clear-autofill-data', 'bookmarks-bar-toggle',
   'drawer-resizer', 'bookmark-save-panel', 'bookmark-save-label',
   'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions',
   'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close',
@@ -135,12 +135,12 @@ const ids = [
   'bookmarks-manager-search', 'bookmarks-manager-folders', 'bookmarks-manager-list', 'bookmarks-manager-empty',
   'tab-menu-panel', 'tab-menu-title', 'tab-menu-reload', 'tab-menu-duplicate',
   'tab-menu-pin', 'tab-menu-mute', 'tab-menu-sleep', 'tab-menu-close-others',
-  'tab-menu-reopen', 'tab-menu-close-tab', 'tab-menu-close',
+  'tab-menu-reopen', 'tab-menu-new-window', 'tab-menu-close-tab', 'tab-menu-close',
   'site-perms-origin', 'perm-microphone', 'perm-camera', 'perm-geolocation', 'perm-notifications',
   'titlebar-drag', 'win-minimize', 'win-maximize', 'win-close'
 ];
 for (const id of ids) {
-  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id.startsWith('perm-')
+  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id === 'password-autosave-toggle' || id.startsWith('perm-')
     ? 'input'
     : id === 'address-form' ? 'form'
     : id === 'sleep-select' || id === 'search-engine-select' || id === 'tracking-select' ? 'select'
@@ -399,6 +399,15 @@ key({ key: '9', ctrlKey: true });
 assert.deepStrictEqual(messages.at(-1), { action: 'select', value: '2' }, 'Ctrl+9 selects last tab');
 key({ key: 'Home', altKey: true });
 assert.strictEqual(messages.at(-1).action, 'home', 'Alt+Home sends home');
+key({ key: 'n', ctrlKey: true });
+assert.deepStrictEqual(messages.at(-1), { action: 'window.new', value: '' }, 'Ctrl+N sends window.new');
+all['password-autosave-toggle'].checked = false;
+all['password-autosave-toggle'].dispatch('change');
+assert.deepStrictEqual(messages.at(-1), { action: 'prefs.set_password_autosave', value: 'false' }, 'password autosave toggle sends IPC');
+all['clear-autofill-data'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'privacy.clear_autofill', value: '' }, 'clear autofill button sends IPC');
+all['open-full-settings'].dispatch('click');
+assert.deepStrictEqual(messages.at(-1), { action: 'settings.open', value: '' }, 'Full Settings button sends settings.open');
 key({ key: 'h', ctrlKey: true });
 assert.strictEqual(hPanel.hidden, false, 'Ctrl+H opens history panel');
 key({ key: 'Escape' });
@@ -481,7 +490,7 @@ assert.deepStrictEqual(messages.at(-1), { action: 'close_others', value: '1' }, 
 
 // Pulse Shield, Sounds, New-tab links, Downloads, and Bookmark Importer.
 window.setShield({ enabled: true, tab_blocked: 7, total_blocked: 21, rules: 130 });
-assert.ok(all['shield-badge'].textContent.includes('7'), 'shield badge shows tab blocked count');
+assert.ok(all['shield-count'].textContent.includes('7'), 'shield badge shows tab blocked count');
 assert.ok(all['shield-summary'].textContent.includes('21 total'), 'shield summary shows total blocked count');
 all['shield-badge'].dispatch('click');
 assert.deepStrictEqual(messages.at(-1), { action: 'prefs.set_shield', value: 'false' }, 'clicking shield badge disables shield');

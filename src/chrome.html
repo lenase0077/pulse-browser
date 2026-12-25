@@ -395,7 +395,7 @@
       color: var(--pulse-red-hot);
     }
     .bookmark-edit-btn {
-      display: none;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       width: 18px;
@@ -403,15 +403,27 @@
       font-size: 11px;
       border-radius: 3px;
       color: var(--pulse-text-muted);
+      opacity: .5;
+      transition: opacity 110ms ease;
     }
     .bookmark-edit-btn:hover {
       background: rgba(255, 255, 255, 0.12);
       color: #f8fafc;
+      opacity: 1;
     }
     #bookmarks-list li:hover .bookmark-edit-btn,
     #bookmarks-list li:focus-within .bookmark-edit-btn,
     #bookmarks-list .bookmark-edit-btn:focus-visible {
       display: inline-flex;
+      opacity: 1;
+    }
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list .bookmark-edit-btn {
+      display: none;
+    }
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:hover .bookmark-edit-btn,
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:focus-within .bookmark-edit-btn {
+      display: inline-flex;
+      opacity: 1;
     }
     .bookmark-inline-edit {
       display: inline-flex;
@@ -1026,14 +1038,23 @@
       flex: 0 0 auto;
       width: 26px;
       height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       border: 1px solid transparent;
       border-radius: var(--pulse-radius-sm);
       color: var(--pulse-text-muted);
       font-size: 15px;
       line-height: 1;
+      transition: background-color 120ms ease, color 120ms ease;
     }
+    .toolbar .address-bookmark svg { display: block; }
     .toolbar .address-bookmark[aria-pressed="true"] {
       color: var(--pulse-red);
+    }
+    .toolbar .address-bookmark[aria-pressed="true"] .star-fill {
+      fill: currentColor;
+      fill-opacity: 0.92;
     }
     .toolbar .address-bookmark:hover:not(:disabled),
     .toolbar .address-bookmark:focus-visible {
@@ -1046,6 +1067,9 @@
       width: auto;
       height: 22px;
       padding: 0 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       border: 1px solid rgba(255, 255, 255, 0.09);
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.05);
@@ -1056,6 +1080,8 @@
       line-height: 1;
       white-space: nowrap;
     }
+    .toolbar .shield-badge svg { display: block; flex: 0 0 auto; }
+    .toolbar .shield-badge[aria-pressed="true"] svg { color: var(--pulse-red-hot); }
     .toolbar .shield-badge[aria-pressed="true"] {
       border-color: color-mix(in srgb, var(--pulse-red) 45%, rgba(255, 255, 255, 0.08));
       color: #f8fafc;
@@ -1291,17 +1317,28 @@
       display: none;
     }
     #bookmarks-list .bookmark-remove-item {
-      display: none;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       width: 18px;
       height: 18px;
       font-size: 13px;
+      opacity: .5;
+      transition: opacity 110ms ease;
     }
     #bookmarks-list li:hover .bookmark-remove-item,
     #bookmarks-list li:focus-within .bookmark-remove-item,
     #bookmarks-list .bookmark-remove-item:focus-visible {
       display: inline-flex;
+      opacity: 1;
+    }
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list .bookmark-remove-item {
+      display: none;
+    }
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:hover .bookmark-remove-item,
+    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:focus-within .bookmark-remove-item {
+      display: inline-flex;
+      opacity: 1;
     }
     #bookmarks-empty {
       order: 1;
@@ -2541,15 +2578,15 @@
         <svg class="address-search-icon" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
         <input id="address" type="text" aria-label="Search or enter address" placeholder="Search or enter an address" autocomplete="off" spellcheck="false">
         <button type="button" class="zoom-badge" id="zoom-badge" aria-label="Reset page zoom" title="Reset zoom (Ctrl+0)" hidden>100%</button>
-        <button type="button" class="shield-badge" id="shield-badge" aria-label="Toggle Pulse Shield ad blocker" title="Pulse Shield: Active (click to toggle)" aria-pressed="true">&#128737;&#65038; 0</button>
-        <button type="button" class="address-bookmark" id="address-bookmark" aria-label="Bookmark current page" title="Bookmark current page" aria-pressed="false">&#9734;</button>
+        <button type="button" class="shield-badge" id="shield-badge" aria-label="Toggle Pulse Shield ad blocker" title="Pulse Shield: Active (click to toggle)" aria-pressed="true"><svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.2L16.8 4.8v4.7c0 4.1-2.9 7.2-6.8 8.3-3.9-1.1-6.8-4.2-6.8-8.3V4.8L10 2.2z" fill="currentColor" fill-opacity="0.2"/></svg><span id="shield-count">0</span></button>
+        <button type="button" class="address-bookmark" id="address-bookmark" aria-label="Bookmark current page" title="Bookmark current page" aria-pressed="false"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path class="star-fill" d="M10 2.5l2.35 4.76 5.25.76-3.8 3.7.9 5.23L10 14.48l-4.7 2.47.9-5.23-3.8-3.7 5.25-.76L10 2.5z" fill="currentColor" fill-opacity="0.1"/></svg></button>
       </div>
     </form>
     <span class="toolbar-divider" aria-hidden="true"></span>
-    <button type="button" id="bookmarks-button" aria-label="Bookmarks" title="Bookmarks bar (Ctrl+D)" aria-expanded="false" aria-controls="bookmarks-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg></button>
-    <button type="button" id="history-button" aria-label="History" title="History (Ctrl+H)" aria-expanded="false" aria-controls="history-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></button>
-    <button type="button" id="downloads-button" aria-label="Downloads" title="Downloads (Ctrl+J)" aria-expanded="false" aria-controls="downloads-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg></button>
-    <button type="button" id="customize-button" aria-label="Customize and Performance" title="Easy Setup &amp; Performance (Ctrl+,)" aria-expanded="false" aria-controls="customize-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></button>
+    <button type="button" id="bookmarks-button" aria-label="Bookmarks" title="Bookmarks bar (Ctrl+D)" aria-expanded="false" aria-controls="bookmarks-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" fill="currentColor" fill-opacity="0.15"/></svg></button>
+    <button type="button" id="history-button" aria-label="History" title="History (Ctrl+H)" aria-expanded="false" aria-controls="history-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.13"/><path d="M12 7v5l3.5 2"/></svg></button>
+    <button type="button" id="downloads-button" aria-label="Downloads" title="Downloads (Ctrl+J)" aria-expanded="false" aria-controls="downloads-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="15" width="16" height="4.5" rx="1.5" fill="currentColor" fill-opacity="0.14" stroke="none"/><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg></button>
+    <button type="button" id="customize-button" aria-label="Customize and Performance" title="Easy Setup &amp; Performance (Ctrl+,)" aria-expanded="false" aria-controls="customize-panel"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2" fill="currentColor" fill-opacity="0.25"/><circle cx="10" cy="12" r="2" fill="currentColor" fill-opacity="0.25"/><circle cx="18" cy="17" r="2" fill="currentColor" fill-opacity="0.25"/></svg></button>
     <span class="status" id="status" role="status" aria-live="polite"></span>
     <span class="history-safety" id="history-safety" role="status" aria-live="polite" hidden></span>
     <div class="load-bar" id="load-bar" data-loading="false" aria-hidden="true"></div>
@@ -2589,6 +2626,7 @@
       <button type="button" class="action-btn" id="tab-menu-sleep">Sleep</button>
       <button type="button" class="action-btn" id="tab-menu-close-others">Close others</button>
       <button type="button" class="action-btn" id="tab-menu-reopen">Reopen closed</button>
+      <button type="button" class="action-btn" id="tab-menu-new-window">New window</button>
       <button type="button" class="action-btn" id="tab-menu-close-tab">Close</button>
       <span class="tab-menu-spacer" aria-hidden="true"></span>
       <button type="button" id="tab-menu-close" aria-label="Close tab menu" title="Close tab menu (Esc)">&#10005;</button>
@@ -2624,12 +2662,12 @@
     </div>
     <p class="history-safety-panel" id="history-safety-panel" role="status" aria-live="polite" hidden></p>
     <label class="history-toggle">
-      <input type="checkbox" id="history-toggle" role="switch" aria-checked="false" aria-label="Remember history (opt-in)">
-      Remember history (opt-in; session default off)
+      <input type="checkbox" id="history-toggle" role="switch" aria-checked="true" aria-label="Remember browsing history" checked>
+      Remember browsing history
     </label>
     <details class="history-disclosure-wrap">
       <summary>Privacy &amp; storage details</summary>
-      <p class="history-disclosure">When enabled, successful <code>http</code>/<code>https</code> visits store <strong>normalized URL incl. query locally</strong> at <code>%LOCALAPPDATA%\Pulse Browser\history.json</code>, fragment removed, + timestamp. Queries may contain sensitive data. <strong>Not private mode</strong>; WebView2 separately stores cookies/cache/site data in <code>%LOCALAPPDATA%\Pulse Browser\WebView2</code>. Default OFF each launch. Delete entry/all. Disabling stops future recording; does not delete WebView2.</p>
+      <p class="history-disclosure">When enabled (default ON), successful <code>http</code>/<code>https</code> visits store <strong>normalized URL incl. query locally</strong> at <code>%LOCALAPPDATA%\Pulse Browser\history.json</code>, fragment removed, + timestamp. Private tabs are never recorded. Disabling stops future recording and persists across restarts.</p>
     </details>
     <p class="bookmarks-error" id="history-error" role="alert" hidden></p>
     <ul id="history-list" aria-label="History"></ul>
@@ -2644,6 +2682,7 @@
         <button type="button" class="customize-tab" data-customize-tab="tools" role="tab" aria-selected="false">Search &amp; Import</button>
       </div>
       <span>
+        <button type="button" class="header-action" id="open-full-settings" aria-label="Open full settings" title="Open Full Settings">Full Settings &#8599;</button>
         <button type="button" id="customize-close" aria-label="Close customize panel" title="Close customize panel">&#10005;</button>
       </span>
     </div>
@@ -2761,6 +2800,10 @@
               Clear cookies on exit
             </label>
             <label class="customize-inline-label">
+              <input type="checkbox" id="password-autosave-toggle" role="switch" aria-checked="true" checked>
+              Save passwords &amp; autofill (DPAPI encrypted)
+            </label>
+            <label class="customize-inline-label">
               <input type="checkbox" id="new-tab-links-toggle" role="switch" aria-checked="false">
               New-tab links
             </label>
@@ -2772,6 +2815,7 @@
         </div>
         <div class="customize-row">
           <button type="button" class="action-btn" id="clear-site-data">Clear cookies &amp; site data</button>
+          <button type="button" class="action-btn" id="clear-autofill-data">Clear saved passwords &amp; autofill</button>
           <button type="button" class="action-btn" id="open-private">Private Tab</button>
         </div>
       </section>
@@ -2887,6 +2931,7 @@
       const tabMenuSleep = document.getElementById('tab-menu-sleep');
       const tabMenuCloseOthers = document.getElementById('tab-menu-close-others');
       const tabMenuReopen = document.getElementById('tab-menu-reopen');
+      const tabMenuNewWindow = document.getElementById('tab-menu-new-window');
       const tabMenuCloseTab = document.getElementById('tab-menu-close-tab');
       const tabMenuClose = document.getElementById('tab-menu-close');
       const reloadButton = document.getElementById('reload-button');
@@ -2904,6 +2949,7 @@
       const customizeButton = document.getElementById('customize-button');
       const customizePanel = document.getElementById('customize-panel');
       const customizeClose = document.getElementById('customize-close');
+      const openFullSettings = document.getElementById('open-full-settings');
       const prefsError = document.getElementById('prefs-error');
       const presetGrid = document.getElementById('preset-grid');
       const accentPicker = document.getElementById('accent-picker');
@@ -2921,6 +2967,7 @@
       const loadBar = document.getElementById('load-bar');
       const zoomBadge = document.getElementById('zoom-badge');
       const shieldBadge = document.getElementById('shield-badge');
+      const shieldCount = document.getElementById('shield-count');
       const shieldToggle = document.getElementById('shield-toggle');
       const shieldSummary = document.getElementById('shield-summary');
       const soundsToggle = document.getElementById('sounds-toggle');
@@ -2929,7 +2976,9 @@
       const trackingSelect = document.getElementById('tracking-select');
       const httpsFirstToggle = document.getElementById('https-first-toggle');
       const clearExitToggle = document.getElementById('clear-exit-toggle');
+      const passwordAutosaveToggle = document.getElementById('password-autosave-toggle');
       const clearSiteData = document.getElementById('clear-site-data');
+      const clearAutofillData = document.getElementById('clear-autofill-data');
       const importerRow = document.getElementById('importer-row');
       const importHtmlBtn = document.getElementById('import-html');
       const addressBookmark = document.getElementById('address-bookmark');
@@ -3854,6 +3903,7 @@
       if (tabMenuSleep) tabMenuSleep.addEventListener('click', () => { setOpenPanel(''); send('tabs.sleep_inactive', ''); });
       if (tabMenuCloseOthers) tabMenuCloseOthers.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('close_others', id); });
       if (tabMenuReopen) tabMenuReopen.addEventListener('click', () => { setOpenPanel(''); send('reopen_closed', ''); });
+      if (tabMenuNewWindow) tabMenuNewWindow.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('tab.move_to_new_window', id); });
       if (tabMenuCloseTab) tabMenuCloseTab.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); if (id) send('close', id); });
       if (tabMenuClose) tabMenuClose.addEventListener('click', () => { setOpenPanel(''); focusActiveTab(); });
       if (addressBadge) {
@@ -3872,7 +3922,6 @@
         bookmarkRemove.hidden = !on;
         bookmarkAdd.setAttribute('aria-pressed', String(on));
         if (addressBookmark) {
-          addressBookmark.textContent = on ? '\u2605' : '\u2606';
           addressBookmark.setAttribute('aria-pressed', String(on));
           addressBookmark.setAttribute('aria-label', on ? 'Remove bookmark for current page' : 'Bookmark current page');
           addressBookmark.title = on ? 'Remove bookmark' : 'Bookmark current page';
@@ -4024,7 +4073,7 @@
       });
       historyToggle.addEventListener('change', () => send('history.set_enabled', historyToggle.checked ? 'true' : 'false'));
       historyClear.addEventListener('click', () => send('history.clear', ''));
-      renderHistory([]); window.setHistoryEnabled(false); window.setHistoryWritable(true); window.setHistoryError('');
+      renderHistory([]); window.setHistoryEnabled(true); window.setHistoryWritable(true); window.setHistoryError('');
 
       // Theme customization and background-tab RAM saver.
       let prefsWritable = true;
@@ -4152,6 +4201,13 @@
           clearExitToggle.setAttribute('aria-checked', String(on));
           clearExitToggle.disabled = !prefsWritable;
         }
+        if (passwordAutosaveToggle) {
+          const on = prefs.password_autosave !== false;
+          passwordAutosaveToggle.checked = on;
+          passwordAutosaveToggle.setAttribute('aria-checked', String(on));
+          passwordAutosaveToggle.disabled = !prefsWritable;
+        }
+        if (clearAutofillData) clearAutofillData.disabled = !prefsWritable;
         if (importerRow) {
           if (importers.length === 0) {
             const note = document.createElement('span');
@@ -4219,7 +4275,7 @@
         currentPrefs.shield_enabled = enabled;
         if (shieldBadge) {
           shieldBadge.setAttribute('aria-pressed', String(enabled));
-          shieldBadge.textContent = enabled ? `\ud83d\udee1\ufe0e ${tabBlocked}` : '\ud83d\udee1\ufe0e OFF';
+          if (shieldCount) shieldCount.textContent = enabled ? String(tabBlocked) : 'OFF';
           shieldBadge.title = enabled
             ? `Pulse Shield: Active (${tabBlocked} blocked here, ${totalBlocked} session, ${rules} rules)`
             : 'Pulse Shield: Disabled (click to enable)';
@@ -4254,8 +4310,14 @@
       if (clearExitToggle) {
         clearExitToggle.addEventListener('change', () => send('prefs.set_clear_cookies_on_exit', clearExitToggle.checked ? 'true' : 'false'));
       }
+      if (passwordAutosaveToggle) {
+        passwordAutosaveToggle.addEventListener('change', () => send('prefs.set_password_autosave', passwordAutosaveToggle.checked ? 'true' : 'false'));
+      }
       if (clearSiteData) {
         clearSiteData.addEventListener('click', () => send('privacy.clear_site_data', ''));
+      }
+      if (clearAutofillData) {
+        clearAutofillData.addEventListener('click', () => send('privacy.clear_autofill', ''));
       }
       if (importHtmlBtn) {
         importHtmlBtn.addEventListener('click', () => send('bookmarks.import_html', ''));
@@ -4408,6 +4470,7 @@
         }
         allItems.push(
           { kind: 'ACTION', title: 'New tab', meta: 'Ctrl+T', closes: true, run: () => send('add', '') },
+          { kind: 'ACTION', title: 'New window', meta: 'Ctrl+N', closes: true, run: () => send('window.new', '') },
           { kind: 'ACTION', title: 'New private tab', meta: 'Ctrl+Shift+N', closes: true, run: () => send('add_private', '') },
           { kind: 'ACTION', title: 'Find in page', meta: 'Ctrl+F', closes: false, run: () => setOpenPanel('find') },
           { kind: 'ACTION', title: 'Open downloads', meta: 'Ctrl+J', closes: true, run: () => togglePanel('downloads') },
@@ -4429,7 +4492,8 @@
           { kind: 'ACTION', title: 'Open bookmarks', meta: 'Ctrl+D', closes: false, run: () => setOpenPanel('bookmarks') },
           { kind: 'ACTION', title: 'Open bookmarks manager', meta: 'Ctrl+Shift+O', closes: true, run: () => toggleBookmarksManager() },
           { kind: 'ACTION', title: 'Open history', meta: 'Ctrl+H', closes: true, run: () => togglePanel('history') },
-          { kind: 'ACTION', title: 'Open customize & RAM', meta: 'Ctrl+,', closes: true, run: () => togglePanel('customize') },
+          { kind: 'ACTION', title: 'Open Full Settings', meta: 'Ctrl+,', closes: true, run: () => send('settings.open', '') },
+          { kind: 'ACTION', title: 'Open customize & RAM', meta: 'Easy Setup', closes: true, run: () => togglePanel('customize') },
           { kind: 'ACTION', title: 'Toggle accent glow', meta: 'Theme', closes: true, run: () => send('prefs.set_glow', currentPrefs.glow ? 'false' : 'true') },
           { kind: 'ACTION', title: 'Toggle compact mode', meta: 'Layout', closes: true, run: () => send('prefs.set_density', currentPrefs.density === 'compact' ? 'comfortable' : 'compact') },
           { kind: 'ACTION', title: 'Toggle vertical sidebar layout', meta: 'Layout', closes: true, run: () => send('prefs.set_layout', currentPrefs.layout === 'sidebar' ? 'top' : 'sidebar') },
@@ -4615,6 +4679,12 @@
         if (downloadsButton) downloadsButton.focus();
       });
       if (downloadsButton) downloadsButton.addEventListener('click', () => togglePanel('downloads'));
+      if (openFullSettings) {
+        openFullSettings.addEventListener('click', () => {
+          if (isDrawerSurface) send('drawer.set', '');
+          send('settings.open', '');
+        });
+      }
       if (shieldUpdate) shieldUpdate.addEventListener('click', () => send('shield.update_lists', ''));
       if (openDownloads) openDownloads.addEventListener('click', () => {
         if (isDrawerSurface) { send('drawer.set', 'downloads'); return; }
@@ -4943,6 +5013,10 @@
             case 't':
               event.preventDefault();
               send('add', '');
+              return;
+            case 'n':
+              event.preventDefault();
+              send('window.new', '');
               return;
             case 'w':
             case 'f4':

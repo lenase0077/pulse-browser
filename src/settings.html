@@ -1,0 +1,1229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <title>Pulse Settings</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --pulse-bg: #090a0f;
+      --pulse-steel-1: #11131b;
+      --pulse-steel-2: #171a24;
+      --pulse-steel-3: #1f2433;
+      --pulse-steel-4: #282e40;
+      --pulse-steel-5: #363e52;
+      --pulse-text: #f3f5f8;
+      --pulse-text-muted: #c7cfdc;
+      --pulse-text-subtle: #94a3b8;
+      --pulse-red: #ff4d5f;
+      --pulse-red-hot: #ff6a78;
+      --pulse-red-ink: #140307;
+      --pulse-font-ui: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      --pulse-font-mono: "Cascadia Mono", Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex;
+      background:
+        radial-gradient(ellipse 52% 40% at 15% 0%, color-mix(in srgb, var(--pulse-red) 12%, transparent), transparent 70%),
+        var(--pulse-bg);
+      color: var(--pulse-text);
+      font: 13.5px/1.45 var(--pulse-font-ui);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Left navigation sidebar */
+    .sidebar {
+      flex: 0 0 236px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 12px 14px;
+      background: var(--pulse-steel-1);
+      border-right: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 10px 18px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .sidebar-brand svg {
+      flex: 0 0 auto;
+      color: var(--pulse-red);
+      filter: drop-shadow(0 0 8px color-mix(in srgb, var(--pulse-red) 55%, transparent));
+    }
+    .sidebar-brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+    }
+    .nav-list {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      overflow-y: auto;
+      padding: 6px 0;
+    }
+    .nav-btn {
+      width: 100%;
+      height: 36px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--pulse-text-muted);
+      font: 500 13px/1 var(--pulse-font-ui);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      cursor: pointer;
+      position: relative;
+      transition: background-color 120ms ease, color 120ms ease;
+    }
+    .nav-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+    }
+    .nav-btn[aria-selected="true"] {
+      background: color-mix(in srgb, var(--pulse-red) 14%, rgba(255, 255, 255, 0.04));
+      color: #f8fafc;
+      font-weight: 600;
+    }
+    .nav-btn[aria-selected="true"]::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--pulse-red);
+    }
+    .nav-btn svg { flex: 0 0 auto; opacity: .88; }
+    .nav-btn[aria-selected="true"] svg { color: var(--pulse-red-hot); opacity: 1; }
+
+    .back-btn {
+      margin-top: 8px;
+      width: 100%;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--pulse-text-muted);
+      font: 600 12.5px/1 var(--pulse-font-ui);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+    }
+    .back-btn:hover {
+      border-color: var(--pulse-red);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+    }
+
+    /* Main scrolling pane */
+    .main {
+      flex: 1 1 auto;
+      height: 100vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .search-bar-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      padding: 16px 28px 14px;
+      background: color-mix(in srgb, var(--pulse-bg) 88%, transparent);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .search-box {
+      width: min(100%, 780px);
+      height: 38px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 13px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 9px;
+      background: rgba(5, 6, 10, 0.72);
+    }
+    .search-box:focus-within {
+      border-color: var(--pulse-red);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--pulse-red) 55%, transparent);
+    }
+    .search-box svg { flex: 0 0 auto; color: var(--pulse-text-subtle); }
+    .search-box input {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--pulse-text);
+      font: 13.5px/1.2 var(--pulse-font-ui);
+    }
+    .search-box input::placeholder { color: var(--pulse-text-subtle); }
+
+    .content {
+      width: min(100%, 780px);
+      padding: 22px 28px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    .section[hidden] { display: none; }
+    .section-head {
+      margin: 0 0 12px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -.02em;
+    }
+    .section-sub {
+      margin: -8px 0 14px;
+      color: var(--pulse-text-subtle);
+      font-size: 12.5px;
+    }
+
+    .card {
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(255, 255, 255, 0.014));
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    .card[hidden], .setting-row[hidden] { display: none; }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    }
+    .setting-row:last-child { border-bottom: 0; }
+    .setting-info {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .setting-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--pulse-text);
+    }
+    .setting-desc {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--pulse-text-subtle);
+    }
+    .setting-control {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Switches */
+    input[type="checkbox"][role="switch"] {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      margin: 0;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 999px;
+      background: var(--pulse-steel-4);
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+    input[type="checkbox"][role="switch"]::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--pulse-text-muted);
+      transition: transform 140ms ease, background-color 140ms ease;
+    }
+    input[type="checkbox"][role="switch"]:checked {
+      border-color: var(--pulse-red);
+      background: var(--pulse-red);
+    }
+    input[type="checkbox"][role="switch"]:checked::after {
+      transform: translateX(18px);
+      background: var(--pulse-red-ink);
+    }
+    input[type="checkbox"][role="switch"]:disabled { opacity: .45; cursor: not-allowed; }
+
+    select {
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 7px;
+      background: var(--pulse-steel-2);
+      color: var(--pulse-text);
+      font: 500 12.5px/1 var(--pulse-font-ui);
+      cursor: pointer;
+    }
+    select:focus { outline: none; border-color: var(--pulse-red); }
+
+    .btn {
+      height: 32px;
+      padding: 0 13px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 7px;
+      background: var(--pulse-steel-2);
+      color: var(--pulse-text);
+      font: 600 12px/1 var(--pulse-font-ui);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--pulse-red);
+      background: var(--pulse-steel-3);
+    }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-accent {
+      border-color: color-mix(in srgb, var(--pulse-red) 70%, transparent);
+      background: color-mix(in srgb, var(--pulse-red) 18%, var(--pulse-steel-2));
+    }
+
+    input[type="color"] {
+      width: 34px;
+      height: 28px;
+      padding: 2px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 6px;
+      background: var(--pulse-steel-2);
+      cursor: pointer;
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      padding: 16px 18px;
+    }
+    .preset-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 13px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--pulse-text);
+      font: 600 12.5px/1 var(--pulse-font-ui);
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .preset-card:hover { background: rgba(255, 255, 255, 0.06); }
+    .preset-card[aria-pressed="true"] {
+      border-color: var(--pulse-red);
+      background: color-mix(in srgb, var(--pulse-red) 14%, rgba(255, 255, 255, 0.03));
+    }
+    .preset-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+    }
+
+    input[type="range"] {
+      width: 140px;
+      accent-color: var(--pulse-red);
+      cursor: pointer;
+    }
+    .wp-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      padding: 16px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    }
+    .wp-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--pulse-text-muted);
+      font: 600 11.5px/1.2 var(--pulse-font-ui);
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+    }
+    .wp-card[aria-pressed="true"] {
+      border-color: var(--pulse-red);
+      color: #f8fafc;
+      background: color-mix(in srgb, var(--pulse-red) 12%, rgba(255, 255, 255, 0.03));
+    }
+    .wp-swatch {
+      width: 100%;
+      height: 46px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .note-input {
+      width: 240px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 7px;
+      background: rgba(5, 6, 10, 0.65);
+      color: var(--pulse-text);
+      font: 12.5px/1.2 var(--pulse-font-ui);
+    }
+    .note-input:focus { outline: none; border-color: var(--pulse-red); }
+
+    .stats-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      padding: 16px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    }
+    .stat-box {
+      padding: 12px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 9px;
+      background: rgba(5, 6, 10, 0.45);
+    }
+    .stat-value {
+      font: 800 20px/1.1 var(--pulse-font-mono);
+      color: var(--pulse-text);
+    }
+    .stat-label {
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--pulse-text-subtle);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+    }
+
+    .importer-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 14px 18px;
+    }
+
+    .shortcuts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 16px;
+      padding: 16px 18px;
+    }
+    .shortcut-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.025);
+      font-size: 12.5px;
+    }
+    .shortcut-row span:first-child { color: var(--pulse-text-muted); }
+    kbd {
+      display: inline-block;
+      padding: 2px 6px;
+      border: 1px solid var(--pulse-steel-5);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--pulse-steel-2);
+      color: var(--pulse-text);
+      font: 600 10.5px/1.25 var(--pulse-font-mono);
+    }
+
+    .empty-search {
+      padding: 36px 18px;
+      text-align: center;
+      color: var(--pulse-text-subtle);
+      font-size: 13px;
+    }
+
+    @media (max-width: 780px) {
+      .sidebar { flex: 0 0 185px; }
+      .preset-grid, .stats-strip, .shortcuts-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar" aria-label="Settings categories">
+    <div class="sidebar-brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <h1>Settings</h1>
+    </div>
+    <nav class="nav-list" role="tablist" aria-label="Settings sections">
+      <button type="button" class="nav-btn" data-nav="appearance" role="tab" aria-selected="true">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor" stroke="none"/></svg>
+        Appearance
+      </button>
+      <button type="button" class="nav-btn" data-nav="startpage" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="currentColor" fill-opacity="0.14"/><circle cx="7" cy="8" r="1.4" fill="currentColor" stroke="none"/><path d="M4 14l4-4 3 3 2.5-2.5L16 14"/></svg>
+        Start Page &amp; Gadgets
+      </button>
+      <button type="button" class="nav-btn" data-nav="performance" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 13a7 7 0 1 1 14 0"/><path d="M10 11l3.5-3.5"/><circle cx="10" cy="12" r="1.4"/></svg>
+        Performance &amp; RAM
+      </button>
+      <button type="button" class="nav-btn" data-nav="shield" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5L16.5 5v4.5c0 4-2.8 7-6.5 8-3.7-1-6.5-4-6.5-8V5L10 2.5z"/></svg>
+        Pulse Shield
+      </button>
+      <button type="button" class="nav-btn" data-nav="privacy" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="1.8"/><path d="M6.8 9V6.8a3.2 3.2 0 0 1 6.4 0V9"/></svg>
+        Privacy &amp; Security
+      </button>
+      <button type="button" class="nav-btn" data-nav="browsing" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+        Search &amp; Downloads
+      </button>
+      <button type="button" class="nav-btn" data-nav="bookmarks" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10a1 1 0 0 1 1 1v13l-6-3.8L4 17V4a1 1 0 0 1 1-1z"/></svg>
+        Bookmarks &amp; Import
+      </button>
+      <button type="button" class="nav-btn" data-nav="about" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v4.5M10 6.5h.01"/></svg>
+        About &amp; Shortcuts
+      </button>
+    </nav>
+    <button type="button" class="back-btn" id="back-to-page">← Back to page (Esc)</button>
+  </aside>
+
+  <main class="main">
+    <div class="search-bar-wrap">
+      <div class="search-box">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2L17 17"/></svg>
+        <input id="settings-search" type="search" placeholder="Search settings (theme, password, history, shield, cookies...)" autocomplete="off" spellcheck="false" aria-label="Search settings">
+      </div>
+    </div>
+
+    <div class="content" id="settings-content">
+      <section class="section" data-section="appearance">
+        <h2 class="section-head">Appearance</h2>
+        <p class="section-sub">Customize colors, accent glow, layout, and chrome density.</p>
+        <div class="card" data-search="theme preset color crimson cyan violet emerald amber frost">
+          <div class="preset-grid">
+            <button type="button" class="preset-card" data-preset="pulse-crimson" aria-pressed="true"><span class="preset-dot" style="background:#ff4d5f"></span>Crimson</button>
+            <button type="button" class="preset-card" data-preset="cyber-cyan" aria-pressed="false"><span class="preset-dot" style="background:#22d3ee"></span>Cyan</button>
+            <button type="button" class="preset-card" data-preset="neon-violet" aria-pressed="false"><span class="preset-dot" style="background:#a855f7"></span>Violet</button>
+            <button type="button" class="preset-card" data-preset="toxic-emerald" aria-pressed="false"><span class="preset-dot" style="background:#10b981"></span>Emerald</button>
+            <button type="button" class="preset-card" data-preset="solar-amber" aria-pressed="false"><span class="preset-dot" style="background:#f59e0b"></span>Amber</button>
+            <button type="button" class="preset-card" data-preset="frost-minimal" aria-pressed="false"><span class="preset-dot" style="background:#94a3b8"></span>Frost</button>
+          </div>
+          <div class="setting-row" data-search="custom accent color picker reset">
+            <div class="setting-info">
+              <div class="setting-title">Custom accent color</div>
+              <div class="setting-desc">Overrides the preset neon highlight across tabs, chrome, and Speed Dial.</div>
+            </div>
+            <div class="setting-control">
+              <input type="color" id="accent-picker" value="#ff4d5f" aria-label="Custom accent color">
+              <button type="button" class="btn" id="accent-reset">Reset</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="setting-row" data-search="glow neon effect shadow">
+            <div class="setting-info">
+              <div class="setting-title">Accent glow</div>
+              <div class="setting-desc">Adds subtle neon glow on the active tab, focus ring, and brand mark.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="glow-toggle" role="switch" aria-checked="true" checked></div>
+          </div>
+          <div class="setting-row" data-search="compact density spacing">
+            <div class="setting-info">
+              <div class="setting-title">Compact density</div>
+              <div class="setting-desc">Tighter chrome spacing for smaller screens or more vertical page room.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="density-toggle" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="setting-row" data-search="layout top bar vertical sidebar tabs">
+            <div class="setting-info">
+              <div class="setting-title">Tab layout</div>
+              <div class="setting-desc">Choose between classic top tabstrip or vertical sidebar tabs.</div>
+            </div>
+            <div class="setting-control">
+              <select id="layout-select" aria-label="Tab layout">
+                <option value="top">Top bar</option>
+                <option value="sidebar">Vertical sidebar</option>
+              </select>
+            </div>
+          </div>
+          <div class="setting-row" data-search="bookmarks bar always show">
+            <div class="setting-info">
+              <div class="setting-title">Show bookmarks bar</div>
+              <div class="setting-desc">Keeps your bookmarks and folders pinned under the address bar.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="bookmarks-bar-toggle" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="setting-row" data-search="ui sounds audio clicks">
+            <div class="setting-info">
+              <div class="setting-title">UI sound effects</div>
+              <div class="setting-desc">Plays soft subtle cues when switching tabs, bookmarking, or opening panels.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="sounds-toggle" role="switch" aria-checked="false"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="startpage" hidden>
+        <h2 class="section-head">Start Page &amp; Gadgets</h2>
+        <p class="section-sub">Choose an atmospheric preset or your own local image (100% offline, zero JS).</p>
+        <div class="card" data-search="wallpaper background image preset nebula cyber wave obsidian custom blur dim">
+          <div class="wp-grid">
+            <button type="button" class="wp-card" data-wallpaper-preset="pulse-grid" aria-pressed="true">
+              <span class="wp-swatch" style="background:radial-gradient(circle at 50% 0%, rgba(255,77,95,0.45), #090a0f 75%)"></span>
+              Pulse Grid
+            </button>
+            <button type="button" class="wp-card" data-wallpaper-preset="nebula" aria-pressed="false">
+              <span class="wp-swatch" style="background:radial-gradient(circle at 25% 25%, rgba(168,85,247,0.6), transparent 65%), radial-gradient(circle at 80% 70%, rgba(34,211,238,0.45), #090a0f 80%)"></span>
+              Nebula
+            </button>
+            <button type="button" class="wp-card" data-wallpaper-preset="cyber-wave" aria-pressed="false">
+              <span class="wp-swatch" style="background:radial-gradient(ellipse at 50% 100%, rgba(255,77,95,0.55), transparent 70%), linear-gradient(135deg, rgba(56,189,248,0.25), #090a0f)"></span>
+              Cyber Wave
+            </button>
+            <button type="button" class="wp-card" data-wallpaper-preset="obsidian" aria-pressed="false">
+              <span class="wp-swatch" style="background:radial-gradient(circle at 50% 0%, rgba(255,255,255,0.12), #090a0f 72%)"></span>
+              Obsidian
+            </button>
+            <button type="button" class="wp-card" data-wallpaper-preset="custom" aria-pressed="false">
+              <span class="wp-swatch" style="background:linear-gradient(135deg,#1f2433,#0f1118);display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;">PNG/JPG</span>
+              Custom
+            </button>
+          </div>
+          <div class="setting-row" data-search="upload custom wallpaper choose image remove">
+            <div class="setting-info">
+              <div class="setting-title">Custom wallpaper image</div>
+              <div class="setting-desc" id="wp-status">Supports PNG, JPEG, or WebP up to 6 MB stored locally.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" class="btn btn-accent" id="wp-pick">Choose image…</button>
+              <button type="button" class="btn" id="wp-clear" disabled>Remove</button>
+            </div>
+          </div>
+          <div class="setting-row" data-search="wallpaper blur slider">
+            <div class="setting-info">
+              <div class="setting-title">Wallpaper blur</div>
+              <div class="setting-desc">Softens custom backgrounds so Speed Dial tiles stay readable.</div>
+            </div>
+            <div class="setting-control">
+              <input type="range" id="wp-blur" min="0" max="24" step="1" value="8" aria-label="Wallpaper blur">
+              <span id="wp-blur-val" style="min-width:34px;text-align:right;font-family:var(--pulse-font-mono);font-size:12px;">8px</span>
+            </div>
+          </div>
+          <div class="setting-row" data-search="wallpaper dim dark overlay">
+            <div class="setting-info">
+              <div class="setting-title">Background dim</div>
+              <div class="setting-desc">Adjusts dark scrim opacity over custom images.</div>
+            </div>
+            <div class="setting-control">
+              <input type="range" id="wp-dim" min="20" max="85" step="5" value="55" aria-label="Background dim">
+              <span id="wp-dim-val" style="min-width:34px;text-align:right;font-family:var(--pulse-font-mono);font-size:12px;">55%</span>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="section-head" style="font-size:15px;margin-top:6px;">Start Page Gadgets</h3>
+        <div class="card" data-search="gadgets widgets clock greeting stats telemetry note">
+          <div class="setting-row" data-search="clock time date greeting gadget">
+            <div class="setting-info">
+              <div class="setting-title">Clock &amp; greeting</div>
+              <div class="setting-desc">Shows your local time, date, and greeting above Speed Dial.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="widget-clock-toggle" role="switch" aria-checked="true" checked></div>
+          </div>
+          <div class="setting-row" data-search="shield ram tabs telemetry stats gadget">
+            <div class="setting-info">
+              <div class="setting-title">Shield &amp; RAM telemetry pill</div>
+              <div class="setting-desc">Displays blocked count, active rules, and loaded/sleeping tabs.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="widget-stats-toggle" role="switch" aria-checked="true" checked></div>
+          </div>
+          <div class="setting-row" data-search="quick note memo gadget">
+            <div class="setting-info">
+              <div class="setting-title">Quick Note gadget</div>
+              <div class="setting-desc">Pins a short reminder or focus note on every new tab.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="widget-note-toggle" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="setting-row" data-search="quick note text edit save">
+            <div class="setting-info">
+              <div class="setting-title">Note text</div>
+              <div class="setting-desc">Up to 280 characters (rendered safely as plain text).</div>
+            </div>
+            <div class="setting-control">
+              <input type="text" class="note-input" id="widget-note-input" maxlength="280" placeholder="e.g. Finish Pulse v1...">
+              <button type="button" class="btn" id="widget-note-save">Save</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="performance" hidden>
+        <h2 class="section-head">Performance &amp; RAM</h2>
+        <p class="section-sub">Keep memory usage low by suspending inactive background tabs without losing their state.</p>
+        <div class="card" data-search="ram memory tabs loaded sleeping sleep inactive auto-sleep">
+          <div class="stats-strip">
+            <div class="stat-box"><div class="stat-value" id="stat-loaded">0</div><div class="stat-label">Loaded tabs</div></div>
+            <div class="stat-box"><div class="stat-value" id="stat-sleeping">0</div><div class="stat-label">Sleeping tabs</div></div>
+            <div class="stat-box"><div class="stat-value" id="stat-total">0</div><div class="stat-label">Total tabs</div></div>
+          </div>
+          <div class="setting-row" data-search="auto-sleep timeout inactive background tabs">
+            <div class="setting-info">
+              <div class="setting-title">Auto-sleep inactive tabs</div>
+              <div class="setting-desc">Pinned tabs and tabs playing audio always stay awake.</div>
+            </div>
+            <div class="setting-control">
+              <select id="sleep-select" aria-label="Auto-sleep inactive tabs">
+                <option value="0">Off</option>
+                <option value="300">After 5 minutes</option>
+                <option value="900">After 15 minutes</option>
+                <option value="1800">After 30 minutes</option>
+              </select>
+            </div>
+          </div>
+          <div class="setting-row" data-search="sleep now suspend ram free">
+            <div class="setting-info">
+              <div class="setting-title">Sleep inactive tabs now</div>
+              <div class="setting-desc">Immediately suspends background tabs so they consume 0% CPU.</div>
+            </div>
+            <div class="setting-control"><button type="button" class="btn btn-accent" id="sleep-now">Sleep inactive tabs</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="shield" hidden>
+        <h2 class="section-head">Pulse Shield</h2>
+        <p class="section-sub">Built-in ad, tracker, and scriptlet blocker powered by adblock-rust and uBlock filter lists.</p>
+        <div class="card" data-search="shield adblock ublock scriptlets trackers ads">
+          <div class="stats-strip">
+            <div class="stat-box"><div class="stat-value" id="stat-shield-tab">0</div><div class="stat-label">Blocked this tab</div></div>
+            <div class="stat-box"><div class="stat-value" id="stat-shield-total">0</div><div class="stat-label">Total blocked</div></div>
+            <div class="stat-box"><div class="stat-value" id="stat-shield-rules">0</div><div class="stat-label">Active rules</div></div>
+          </div>
+          <div class="setting-row" data-search="enable shield network cosmetic blocking">
+            <div class="setting-info">
+              <div class="setting-title">Enable network &amp; cosmetic blocking</div>
+              <div class="setting-desc">Blocks ads, popups, overlays, and runs 31 uBlock-compatible scriptlets.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="shield-toggle" role="switch" aria-checked="true" checked></div>
+          </div>
+          <div class="setting-row" data-search="update ublock lists easylist spanish adguard filters">
+            <div class="setting-info">
+              <div class="setting-title">Update filter lists</div>
+              <div class="setting-desc">Auto-updates silently every 24h (uBlock + Annoyances + EasyList + Spanish + AdGuard).</div>
+            </div>
+            <div class="setting-control"><button type="button" class="btn" id="shield-update">Update lists now</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="privacy" hidden>
+        <h2 class="section-head">Privacy &amp; Security</h2>
+        <p class="section-sub">Manage browsing history, tracking protection, DPAPI-encrypted passwords, cookies, and site permissions.</p>
+        <div class="card">
+          <div class="setting-row" data-search="history remember browsing clear">
+            <div class="setting-info">
+              <div class="setting-title">Remember browsing history</div>
+              <div class="setting-desc">On by default. Private tabs are never recorded. Disabling persists across restarts.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" class="btn" id="history-clear">Clear history</button>
+              <input type="checkbox" id="history-toggle" role="switch" aria-checked="true" checked>
+            </div>
+          </div>
+          <div class="setting-row" data-search="tracking prevention balanced strict none">
+            <div class="setting-info">
+              <div class="setting-title">Tracking prevention</div>
+              <div class="setting-desc">Native WebView2 third-party tracker blocking level.</div>
+            </div>
+            <div class="setting-control">
+              <select id="tracking-select" aria-label="Tracking prevention">
+                <option value="none">Off</option>
+                <option value="balanced">Balanced</option>
+                <option value="strict">Strict</option>
+              </select>
+            </div>
+          </div>
+          <div class="setting-row" data-search="https first upgrade encryption secure">
+            <div class="setting-info">
+              <div class="setting-title">HTTPS-First</div>
+              <div class="setting-desc">Automatically upgrades remote HTTP addresses to HTTPS when navigating.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="https-first-toggle" role="switch" aria-checked="true" checked></div>
+          </div>
+          <div class="setting-row" data-search="passwords autofill email username dpapi save login">
+            <div class="setting-info">
+              <div class="setting-title">Save passwords &amp; autofill (DPAPI encrypted)</div>
+              <div class="setting-desc">Uses Chromium/WebView2 native encrypted storage. Always off in private tabs.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" class="btn" id="clear-autofill-data">Clear autofill</button>
+              <input type="checkbox" id="password-autosave-toggle" role="switch" aria-checked="true" checked>
+            </div>
+          </div>
+          <div class="setting-row" data-search="cookies clear exit site data storage">
+            <div class="setting-info">
+              <div class="setting-title">Clear cookies on exit</div>
+              <div class="setting-desc">Clears cookies and site storage automatically when closing Pulse.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" class="btn" id="clear-site-data">Clear site data</button>
+              <input type="checkbox" id="clear-exit-toggle" role="switch" aria-checked="false">
+            </div>
+          </div>
+        </div>
+
+        <h3 class="section-head" style="font-size:15px;margin-top:6px;">Active Site Permissions</h3>
+        <div class="card" data-search="permissions microphone camera location notifications origin">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title" id="site-perms-origin">No remote page active</div>
+              <div class="setting-desc">Permissions default to Deny unless explicitly granted for this origin.</div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info"><div class="setting-title">Microphone</div></div>
+            <div class="setting-control"><input type="checkbox" id="perm-microphone" role="switch" aria-checked="false" disabled></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info"><div class="setting-title">Camera</div></div>
+            <div class="setting-control"><input type="checkbox" id="perm-camera" role="switch" aria-checked="false" disabled></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info"><div class="setting-title">Location</div></div>
+            <div class="setting-control"><input type="checkbox" id="perm-geolocation" role="switch" aria-checked="false" disabled></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info"><div class="setting-title">Notifications</div></div>
+            <div class="setting-control"><input type="checkbox" id="perm-notifications" role="switch" aria-checked="false" disabled></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="browsing" hidden>
+        <h2 class="section-head">Search &amp; Downloads</h2>
+        <p class="section-sub">Configure default search engine, popups, and download handling.</p>
+        <div class="card">
+          <div class="setting-row" data-search="search engine duckduckgo google brave startpage address bar">
+            <div class="setting-info">
+              <div class="setting-title">Default search engine</div>
+              <div class="setting-desc">Used when typing search terms into the address bar.</div>
+            </div>
+            <div class="setting-control">
+              <select id="search-engine-select" aria-label="Default search engine">
+                <option value="duckduckgo">DuckDuckGo</option>
+                <option value="google">Google</option>
+                <option value="brave">Brave Search</option>
+                <option value="startpage">Startpage</option>
+              </select>
+            </div>
+          </div>
+          <div class="setting-row" data-search="new tab links popups window open">
+            <div class="setting-info">
+              <div class="setting-title">Allow sites to open new-tab links</div>
+              <div class="setting-desc">Middle-click, Ctrl+click, and context-menu Open in new tab always work even when off.</div>
+            </div>
+            <div class="setting-control"><input type="checkbox" id="new-tab-links-toggle" role="switch" aria-checked="false"></div>
+          </div>
+          <div class="setting-row" data-search="downloads allow files save">
+            <div class="setting-info">
+              <div class="setting-title">Allow file downloads</div>
+              <div class="setting-desc">When disabled, all download requests are blocked automatically.</div>
+            </div>
+            <div class="setting-control">
+              <button type="button" class="btn" id="open-downloads">Open Downloads</button>
+              <input type="checkbox" id="downloads-toggle" role="switch" aria-checked="false">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="bookmarks" hidden>
+        <h2 class="section-head">Bookmarks &amp; Import</h2>
+        <p class="section-sub">Import bookmarks with folders from other browsers. Cookies and passwords are never read.</p>
+        <div class="card" data-search="import bookmarks opera gx chrome edge brave vivaldi firefox html">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Detected browsers</div>
+              <div class="setting-desc">Click any detected browser to import its bookmarks and folders into Pulse.</div>
+            </div>
+          </div>
+          <div class="importer-buttons" id="importer-row"></div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Import from HTML file</div>
+              <div class="setting-desc">Works with Firefox exports or any standard Netscape bookmarks.html file.</div>
+            </div>
+            <div class="setting-control"><button type="button" class="btn" id="import-html">Choose bookmarks.html…</button></div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Bookmarks Manager</div>
+              <div class="setting-desc">Search, filter by folder, edit, or remove saved bookmarks.</div>
+            </div>
+            <div class="setting-control"><button type="button" class="btn btn-accent" id="open-bookmarks-manager">Open Manager</button></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="about" hidden>
+        <h2 class="section-head">About Pulse Browser</h2>
+        <p class="section-sub">Lightweight native Windows browser built with Rust, Wry, WebView2, and adblock-rust.</p>
+        <div class="card" data-search="about pulse version rust webview2 shield dpapi offline">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Pulse Browser</div>
+              <div class="setting-desc">Edition 2024 · Shield v3 with 31 scriptlets · DPAPI-encrypted autofill · Offline zero-JS Speed Dial</div>
+            </div>
+          </div>
+        </div>
+        <h3 class="section-head" style="font-size:15px;margin-top:6px;">Keyboard Shortcuts</h3>
+        <div class="card" data-search="keyboard shortcuts hotkeys ctrl">
+          <div class="shortcuts-grid">
+            <div class="shortcut-row"><span>New tab</span><span><kbd>Ctrl</kbd>+<kbd>T</kbd></span></div>
+            <div class="shortcut-row"><span>New window</span><span><kbd>Ctrl</kbd>+<kbd>N</kbd></span></div>
+            <div class="shortcut-row"><span>New private tab</span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></span></div>
+            <div class="shortcut-row"><span>Close tab</span><span><kbd>Ctrl</kbd>+<kbd>W</kbd></span></div>
+            <div class="shortcut-row"><span>Reopen closed tab</span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></span></div>
+            <div class="shortcut-row"><span>Focus address bar</span><span><kbd>Ctrl</kbd>+<kbd>L</kbd></span></div>
+            <div class="shortcut-row"><span>Command palette</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd></span></div>
+            <div class="shortcut-row"><span>Find in page</span><span><kbd>Ctrl</kbd>+<kbd>F</kbd></span></div>
+            <div class="shortcut-row"><span>History drawer</span><span><kbd>Ctrl</kbd>+<kbd>H</kbd></span></div>
+            <div class="shortcut-row"><span>Downloads drawer</span><span><kbd>Ctrl</kbd>+<kbd>J</kbd></span></div>
+            <div class="shortcut-row"><span>Bookmarks bar</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd></span></div>
+            <div class="shortcut-row"><span>Bookmarks manager</span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></span></div>
+            <div class="shortcut-row"><span>Settings</span><span><kbd>Ctrl</kbd>+<kbd>,</kbd></span></div>
+            <div class="shortcut-row"><span>Fullscreen</span><span><kbd>F11</kbd></span></div>
+            <div class="shortcut-row"><span>DevTools</span><span><kbd>F12</kbd></span></div>
+            <div class="shortcut-row"><span>Zoom in / out / reset</span><span><kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd></span></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="empty-search" id="empty-search" hidden>No matching settings found.</div>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+      const send = (action, value = '') => {
+        window.ipc?.postMessage(JSON.stringify({ action, value: String(value) }));
+      };
+
+      const setCssVar = (name, val) => {
+        if (typeof val === 'string' && val) document.documentElement.style.setProperty(name, val);
+      };
+
+      const navBtns = Array.from(document.querySelectorAll('.nav-btn'));
+      const sections = Array.from(document.querySelectorAll('.section'));
+      const searchInput = document.getElementById('settings-search');
+      const emptySearch = document.getElementById('empty-search');
+      let activeSection = 'appearance';
+
+      const applySection = name => {
+        const valid = sections.some(s => s.dataset.section === name);
+        activeSection = valid ? name : 'appearance';
+        navBtns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.nav === activeSection)));
+        if (searchInput && searchInput.value.trim()) {
+          applySearch(searchInput.value);
+          return;
+        }
+        sections.forEach(s => {
+          s.hidden = s.dataset.section !== activeSection;
+          s.querySelectorAll('.card, .setting-row').forEach(el => { el.hidden = false; });
+        });
+        if (emptySearch) emptySearch.hidden = true;
+      };
+      window.setSettingsSection = applySection;
+      navBtns.forEach(b => b.addEventListener('click', () => {
+        if (searchInput) searchInput.value = '';
+        applySection(b.dataset.nav);
+      }));
+
+      const applySearch = raw => {
+        const q = (raw || '').trim().toLowerCase();
+        if (!q) {
+          applySection(activeSection);
+          return;
+        }
+        let anyVisible = false;
+        sections.forEach(sec => {
+          let secMatches = false;
+          sec.querySelectorAll('.card').forEach(card => {
+            const cardText = `${card.dataset.search || ''} ${card.textContent || ''}`.toLowerCase();
+            const rows = Array.from(card.querySelectorAll('.setting-row[data-search]'));
+            if (rows.length === 0) {
+              const hit = cardText.includes(q);
+              card.hidden = !hit;
+              if (hit) secMatches = true;
+              return;
+            }
+            let rowHit = false;
+            rows.forEach(row => {
+              const rowText = `${row.dataset.search || ''} ${row.textContent || ''}`.toLowerCase();
+              const hit = rowText.includes(q);
+              row.hidden = !hit;
+              if (hit) rowHit = true;
+            });
+            card.hidden = !rowHit;
+            if (rowHit) secMatches = true;
+          });
+          sec.hidden = !secMatches;
+          if (secMatches) anyVisible = true;
+        });
+        if (emptySearch) emptySearch.hidden = anyVisible;
+      };
+      searchInput.addEventListener('input', () => applySearch(searchInput.value));
+
+      document.getElementById('back-to-page').addEventListener('click', () => send('settings.close', ''));
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (searchInput.value) { searchInput.value = ''; applySearch(''); return; }
+          send('settings.close', '');
+        }
+      });
+
+      let prefsWritable = true;
+      const syncSwitch = (id, on, disabled) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.checked = !!on;
+        el.setAttribute('aria-checked', String(!!on));
+        el.disabled = !!disabled;
+      };
+
+      window.setPreferences = prefs => {
+        if (!prefs || typeof prefs !== 'object') return;
+        prefsWritable = prefs.writable !== false;
+        const p = prefs.palette || {};
+        setCssVar('--pulse-bg', p.bg);
+        setCssVar('--pulse-steel-1', p.steel_1);
+        setCssVar('--pulse-steel-2', p.steel_2);
+        setCssVar('--pulse-steel-3', p.steel_3);
+        setCssVar('--pulse-steel-4', p.steel_4);
+        setCssVar('--pulse-steel-5', p.steel_5);
+        setCssVar('--pulse-text', p.text);
+        setCssVar('--pulse-text-muted', p.text_muted);
+        setCssVar('--pulse-text-subtle', p.text_subtle);
+        setCssVar('--pulse-red', p.accent);
+        setCssVar('--pulse-red-hot', p.accent_hot);
+        setCssVar('--pulse-red-ink', p.accent_ink);
+
+        document.querySelectorAll('.preset-card').forEach(btn => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.preset === prefs.preset));
+          btn.disabled = !prefsWritable;
+        });
+        const picker = document.getElementById('accent-picker');
+        if (picker && p.accent) { picker.value = p.accent; picker.disabled = !prefsWritable; }
+        const reset = document.getElementById('accent-reset');
+        if (reset) reset.disabled = !prefsWritable;
+
+        syncSwitch('glow-toggle', prefs.glow, !prefsWritable);
+        syncSwitch('density-toggle', prefs.density === 'compact', !prefsWritable);
+        syncSwitch('bookmarks-bar-toggle', prefs.show_bookmarks_bar, !prefsWritable);
+        syncSwitch('sounds-toggle', prefs.sounds, !prefsWritable);
+        syncSwitch('shield-toggle', prefs.shield_enabled, !prefsWritable);
+        syncSwitch('https-first-toggle', prefs.https_first, !prefsWritable);
+        syncSwitch('clear-exit-toggle', prefs.clear_cookies_on_exit, !prefsWritable);
+        syncSwitch('password-autosave-toggle', prefs.password_autosave !== false, !prefsWritable);
+        syncSwitch('new-tab-links-toggle', prefs.allow_new_tab_links, !prefsWritable);
+        syncSwitch('downloads-toggle', prefs.allow_downloads, !prefsWritable);
+        syncSwitch('widget-clock-toggle', prefs.widget_clock !== false, !prefsWritable);
+        syncSwitch('widget-stats-toggle', prefs.widget_stats !== false, !prefsWritable);
+        syncSwitch('widget-note-toggle', !!prefs.widget_note, !prefsWritable);
+
+        document.querySelectorAll('.wp-card').forEach(btn => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.wallpaperPreset === (prefs.wallpaper_preset || 'pulse-grid')));
+          btn.disabled = !prefsWritable;
+        });
+        const wpClear = document.getElementById('wp-clear');
+        if (wpClear) wpClear.disabled = !prefs.has_custom_wallpaper;
+        const wpStatus = document.getElementById('wp-status');
+        if (wpStatus) wpStatus.textContent = prefs.has_custom_wallpaper
+          ? 'Custom local wallpaper saved. Click Remove to revert.'
+          : 'Supports PNG, JPEG, or WebP up to 6 MB stored locally.';
+        const wpBlur = document.getElementById('wp-blur');
+        const wpBlurVal = document.getElementById('wp-blur-val');
+        if (wpBlur && wpBlurVal) {
+          const b = prefs.wallpaper_blur ?? 8;
+          wpBlur.value = String(b);
+          wpBlurVal.textContent = `${b}px`;
+        }
+        const wpDim = document.getElementById('wp-dim');
+        const wpDimVal = document.getElementById('wp-dim-val');
+        if (wpDim && wpDimVal) {
+          const d = prefs.wallpaper_dim ?? 55;
+          wpDim.value = String(d);
+          wpDimVal.textContent = `${d}%`;
+        }
+        const noteInput = document.getElementById('widget-note-input');
+        if (noteInput && document.activeElement !== noteInput) {
+          noteInput.value = prefs.widget_note_text || '';
+        }
+
+        const layoutSel = document.getElementById('layout-select');
+        if (layoutSel) { layoutSel.value = prefs.layout || 'top'; layoutSel.disabled = !prefsWritable; }
+        const sleepSel = document.getElementById('sleep-select');
+        if (sleepSel) { sleepSel.value = String(prefs.sleep_after_secs ?? 900); sleepSel.disabled = !prefsWritable; }
+        const trackingSel = document.getElementById('tracking-select');
+        if (trackingSel) { trackingSel.value = prefs.tracking_prevention || 'balanced'; trackingSel.disabled = !prefsWritable; }
+        const searchSel = document.getElementById('search-engine-select');
+        if (searchSel) { searchSel.value = prefs.search_engine || 'duckduckgo'; searchSel.disabled = !prefsWritable; }
+
+        const row = document.getElementById('importer-row');
+        if (row) {
+          const list = Array.isArray(prefs.importers) ? prefs.importers : [];
+          if (list.length === 0) {
+            const msg = document.createElement('span');
+            msg.className = 'setting-desc';
+            msg.textContent = 'No Chromium browsers detected on this PC.';
+            row.replaceChildren(msg);
+          } else {
+            row.replaceChildren(...list.map(imp => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'btn';
+              btn.textContent = `Import from ${imp.label}`;
+              btn.addEventListener('click', () => send('bookmarks.import', imp.id));
+              return btn;
+            }));
+          }
+        }
+      };
+
+      window.setPerformance = s => {
+        if (!s || typeof s !== 'object') return;
+        document.getElementById('stat-loaded').textContent = String(s.loaded_tabs ?? 0);
+        document.getElementById('stat-sleeping').textContent = String(s.sleeping_tabs ?? 0);
+        document.getElementById('stat-total').textContent = String(s.total_tabs ?? 0);
+      };
+
+      window.setShield = s => {
+        if (!s || typeof s !== 'object') return;
+        document.getElementById('stat-shield-tab').textContent = String(s.tab_blocked ?? 0);
+        document.getElementById('stat-shield-total').textContent = String(s.total_blocked ?? 0);
+        document.getElementById('stat-shield-rules').textContent = Number(s.rules ?? 0).toLocaleString();
+      };
+
+      let historyWritable = true;
+      window.setHistoryEnabled = on => syncSwitch('history-toggle', on, !historyWritable);
+      window.setHistoryWritable = on => {
+        historyWritable = !!on;
+        const t = document.getElementById('history-toggle');
+        if (t) t.disabled = !historyWritable;
+        const c = document.getElementById('history-clear');
+        if (c) c.disabled = !historyWritable;
+      };
+
+      const permIds = {
+        microphone: 'perm-microphone',
+        camera: 'perm-camera',
+        geolocation: 'perm-geolocation',
+        notifications: 'perm-notifications'
+      };
+      window.setSitePermissions = state => {
+        if (!state || typeof state !== 'object') return;
+        const origin = typeof state.origin === 'string' ? state.origin : '';
+        const writable = state.writable !== false;
+        const grants = Array.isArray(state.grants) ? state.grants : [];
+        document.getElementById('site-perms-origin').textContent = origin || 'No remote page active';
+        Object.entries(permIds).forEach(([kind, id]) => {
+          syncSwitch(id, grants.includes(kind), !origin || !writable);
+        });
+      };
+
+      // Wire controls to existing native IPC commands
+      document.querySelectorAll('.preset-card').forEach(btn => {
+        btn.addEventListener('click', () => send('prefs.set_preset', btn.dataset.preset));
+      });
+      document.getElementById('accent-picker').addEventListener('change', e => send('prefs.set_accent', e.target.value));
+      document.getElementById('accent-reset').addEventListener('click', () => send('prefs.set_accent', ''));
+      document.getElementById('glow-toggle').addEventListener('change', e => send('prefs.set_glow', e.target.checked ? 'true' : 'false'));
+      document.getElementById('density-toggle').addEventListener('change', e => send('prefs.set_density', e.target.checked ? 'compact' : 'comfortable'));
+      document.getElementById('layout-select').addEventListener('change', e => send('prefs.set_layout', e.target.value));
+      document.getElementById('bookmarks-bar-toggle').addEventListener('change', e => send('prefs.set_bookmarks_bar', e.target.checked ? 'true' : 'false'));
+      document.getElementById('sounds-toggle').addEventListener('change', e => send('prefs.set_sounds', e.target.checked ? 'true' : 'false'));
+      document.getElementById('sleep-select').addEventListener('change', e => send('prefs.set_sleep', e.target.value));
+      document.getElementById('sleep-now').addEventListener('click', () => send('tabs.sleep_inactive', ''));
+      document.getElementById('shield-toggle').addEventListener('change', e => send('prefs.set_shield', e.target.checked ? 'true' : 'false'));
+      document.getElementById('shield-update').addEventListener('click', () => send('shield.update_lists', ''));
+      document.getElementById('history-toggle').addEventListener('change', e => send('history.set_enabled', e.target.checked ? 'true' : 'false'));
+      document.getElementById('history-clear').addEventListener('click', () => send('history.clear', ''));
+      document.getElementById('tracking-select').addEventListener('change', e => send('prefs.set_tracking_prevention', e.target.value));
+      document.getElementById('https-first-toggle').addEventListener('change', e => send('prefs.set_https_first', e.target.checked ? 'true' : 'false'));
+      document.getElementById('password-autosave-toggle').addEventListener('change', e => send('prefs.set_password_autosave', e.target.checked ? 'true' : 'false'));
+      document.getElementById('clear-autofill-data').addEventListener('click', () => send('privacy.clear_autofill', ''));
+      document.getElementById('clear-exit-toggle').addEventListener('change', e => send('prefs.set_clear_cookies_on_exit', e.target.checked ? 'true' : 'false'));
+      document.getElementById('clear-site-data').addEventListener('click', () => send('privacy.clear_site_data', ''));
+      document.getElementById('search-engine-select').addEventListener('change', e => send('prefs.set_search_engine', e.target.value));
+      document.getElementById('new-tab-links-toggle').addEventListener('change', e => send('prefs.set_new_tab_links', e.target.checked ? 'true' : 'false'));
+      document.getElementById('downloads-toggle').addEventListener('change', e => send('prefs.set_downloads', e.target.checked ? 'true' : 'false'));
+      document.getElementById('open-downloads').addEventListener('click', () => { send('settings.close', ''); send('drawer.set', 'downloads'); });
+      document.getElementById('open-bookmarks-manager').addEventListener('click', () => { send('settings.close', ''); send('drawer.set', 'bookmarks'); });
+      document.getElementById('import-html').addEventListener('click', () => send('bookmarks.import_html', ''));
+      document.querySelectorAll('.wp-card').forEach(btn => {
+        btn.addEventListener('click', () => send('prefs.set_wallpaper_preset', btn.dataset.wallpaperPreset));
+      });
+      document.getElementById('wp-pick').addEventListener('click', () => send('wallpaper.pick', ''));
+      document.getElementById('wp-clear').addEventListener('click', () => send('wallpaper.clear', ''));
+      document.getElementById('wp-blur').addEventListener('input', e => {
+        document.getElementById('wp-blur-val').textContent = `${e.target.value}px`;
+      });
+      document.getElementById('wp-blur').addEventListener('change', e => send('prefs.set_wallpaper_blur', e.target.value));
+      document.getElementById('wp-dim').addEventListener('input', e => {
+        document.getElementById('wp-dim-val').textContent = `${e.target.value}%`;
+      });
+      document.getElementById('wp-dim').addEventListener('change', e => send('prefs.set_wallpaper_dim', e.target.value));
+      document.getElementById('widget-clock-toggle').addEventListener('change', e => send('prefs.set_widget_clock', e.target.checked ? 'true' : 'false'));
+      document.getElementById('widget-stats-toggle').addEventListener('change', e => send('prefs.set_widget_stats', e.target.checked ? 'true' : 'false'));
+      document.getElementById('widget-note-toggle').addEventListener('change', e => send('prefs.set_widget_note', e.target.checked ? 'true' : 'false'));
+      document.getElementById('widget-note-save').addEventListener('click', () => {
+        send('prefs.set_widget_note_text', document.getElementById('widget-note-input').value);
+      });
+      Object.entries(permIds).forEach(([kind, id]) => {
+        document.getElementById(id).addEventListener('change', e => {
+          send('site_perms.set', JSON.stringify({ permission: kind, allow: !!e.target.checked }));
+        });
+      });
+
+      send('settings.ready', '');
+    })();
+  </script>
+</body>
+</html>
