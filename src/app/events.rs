@@ -23,6 +23,8 @@ use crate::accelerators;
 #[cfg(debug_assertions)]
 use crate::dev_ui;
 #[cfg(windows)]
+use crate::extensions_webview;
+#[cfg(windows)]
 use crate::fullscreen_webview;
 #[cfg(windows)]
 use crate::permissions;
@@ -198,6 +200,23 @@ impl ApplicationHandler<BrowserEvent> for App {
                     && ShieldEngine::needs_auto_update(&self.data_directory)
                 {
                     self.spawn_shield_list_update(true, Duration::from_secs(2));
+                }
+                #[cfg(windows)]
+                if let Some(chrome) = &self.chrome {
+                    for ext in &self.extensions {
+                        if !ext.enabled {
+                            continue;
+                        }
+                        let folder = std::path::PathBuf::from(&ext.folder);
+                        let ext_id = ext.id.clone();
+                        let proxy = self.proxy.clone();
+                        let _ = extensions_webview::add_extension(chrome, &folder, move |result| {
+                            let _ = proxy.send_event(BrowserEvent::ExtensionRuntimeLoaded {
+                                id: ext_id,
+                                result,
+                            });
+                        });
+                    }
                 }
             }
             BrowserEvent::PermissionsTimedOut => {
@@ -630,6 +649,86 @@ impl ApplicationHandler<BrowserEvent> for App {
                     let _ = chrome.evaluate_script("window.openShortcutAdd?.()");
                 }
             }
+            BrowserEvent::ModFolderPicked(maybe_dir) => {
+                let Some(dir) = maybe_dir else { return };
+                match pulse_browser::mods::install_mod_from_folder(&dir, &self.mods_dir) {
+                    Ok(installed) => {
+                        if let Ok(mut list) = self.mods.write() {
+                            *list = pulse_browser::mods::load_mods_from_dir(&self.mods_dir);
+                        }
+                        self.push_mods_and_extensions();
+                        self.set_status(&format!("Installed Pulse Mod: {}", installed.name));
+                    }
+                    Err(err) => {
+                        self.set_status(&format!("Mod install failed: {err}"));
+                    }
+                }
+            }
+            BrowserEvent::ExtensionFolderPicked(maybe_dir) => {
+                let Some(dir) = maybe_dir else { return };
+                match pulse_browser::extensions::install_unpacked_extension(
+                    &dir,
+                    &self.extensions_dir,
+                    &self.extensions_state_path,
+                ) {
+                    Ok(ext) => {
+                        self.register_installed_extension(ext);
+                    }
+                    Err(err) => {
+                        self.set_status(&format!("Extension install failed: {err}"));
+                    }
+                }
+            }
+            BrowserEvent::ExtensionArchivePicked(maybe_file) => {
+                let Some(file) = maybe_file else { return };
+                let hint = file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("extension")
+                    .to_string();
+                let Ok(bytes) = std::fs::read(&file) else {
+                    self.set_status("Could not read extension archive");
+                    return;
+                };
+                match pulse_browser::extensions::install_crx_or_zip_bytes(
+                    &hint,
+                    &bytes,
+                    &self.extensions_dir,
+                    &self.extensions_state_path,
+                ) {
+                    Ok(ext) => {
+                        self.register_installed_extension(ext);
+                    }
+                    Err(err) => {
+                        self.set_status(&format!("Extension install failed: {err}"));
+                    }
+                }
+            }
+            BrowserEvent::ChromeStoreExtensionFetched { result } => {
+                self.extension_installing.store(false, Ordering::Relaxed);
+                match result {
+                    Ok(ext) => {
+                        self.register_installed_extension(ext);
+                    }
+                    Err(err) => {
+                        self.push_mods_and_extensions();
+                        self.set_status(&err);
+                    }
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::ExtensionRuntimeLoaded { id, result } => match result {
+                Ok(runtime_id) => {
+                    if !runtime_id.is_empty() {
+                        self.extension_runtime_ids.insert(id, runtime_id);
+                    }
+                    self.push_mods_and_extensions();
+                }
+                Err(err) => {
+                    eprintln!("Extension {id} runtime load failed: {err}");
+                    self.set_status(&format!("Extension could not load: {err}"));
+                }
+            },
         }
     }
 

@@ -18,8 +18,10 @@ use std::thread;
 use std::time::Instant;
 
 use pulse_browser::bookmarks::{Bookmark, Bookmarks};
+use pulse_browser::extensions::{self, InstalledExtension};
 use pulse_browser::history::History;
 use pulse_browser::import;
+use pulse_browser::mods::{self, CompiledMod};
 use pulse_browser::preferences::Preferences;
 use pulse_browser::session::{self, Session, SessionError};
 use pulse_browser::shield::ShieldEngine;
@@ -41,6 +43,8 @@ use crate::dev_ui;
 use crate::favicon_webview;
 #[cfg(windows)]
 use crate::fullscreen_webview;
+#[cfg(windows)]
+use crate::mods_webview;
 #[cfg(windows)]
 use crate::navigation;
 #[cfg(windows)]
@@ -119,6 +123,18 @@ struct App {
     /// Per-page `PermissionRequested` observers by `TabId`.
     #[cfg(windows)]
     permission_subscriptions: HashMap<TabId, permissions::PermissionSubscription>,
+    /// Per-page Pulse Mods CSS/JS injector subscriptions by `TabId`.
+    #[cfg(windows)]
+    mod_subscriptions: HashMap<TabId, mods_webview::ModSubscription>,
+    /// Pulse Mods directory and live loaded mods.
+    mods_dir: PathBuf,
+    mods: Arc<RwLock<Vec<CompiledMod>>>,
+    /// Chrome MV3 extensions directory, enable state file, metadata, and runtime IDs.
+    extensions_dir: PathBuf,
+    extensions_state_path: PathBuf,
+    extensions: Vec<InstalledExtension>,
+    extension_runtime_ids: HashMap<String, String>,
+    extension_installing: Arc<AtomicBool>,
     /// Shared native Brave `adblock-rust` filter engine.
     shield_engine: Arc<RwLock<ShieldEngine>>,
     /// Base `%LOCALAPPDATA%\Pulse Browser` directory (for `shield.dat` snapshot cache).
@@ -303,6 +319,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let site_permissions_path = data_directory.join("site_permissions.json");
     let (site_permissions, site_permissions_writable, site_permissions_error) =
         load_startup_site_permissions(&site_permissions_path);
+    let mods_dir = data_directory.join("mods");
+    let mods = Arc::new(RwLock::new(mods::load_mods_from_dir(&mods_dir)));
+    let extensions_dir = data_directory.join("extensions");
+    let extensions_state_path = data_directory.join("extensions_state.json");
+    let extensions = extensions::load_installed_extensions(&extensions_dir, &extensions_state_path);
     let shield_enabled_flag = Arc::new(AtomicBool::new(preferences.shield_enabled));
     let allow_new_tab_links_flag = Arc::new(AtomicBool::new(preferences.allow_new_tab_links));
     let allow_downloads_flag = Arc::new(AtomicBool::new(preferences.allow_downloads));
@@ -366,6 +387,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         new_window_subscriptions: HashMap::new(),
         #[cfg(windows)]
         permission_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        mod_subscriptions: HashMap::new(),
+        mods_dir,
+        mods,
+        extensions_dir,
+        extensions_state_path,
+        extensions,
+        extension_runtime_ids: HashMap::new(),
+        extension_installing: Arc::new(AtomicBool::new(false)),
         shield_engine,
         data_directory: data_directory.clone(),
         filters_path,

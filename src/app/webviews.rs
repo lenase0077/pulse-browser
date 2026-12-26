@@ -28,6 +28,8 @@ use crate::favicon_webview;
 #[cfg(windows)]
 use crate::fullscreen_webview;
 #[cfg(windows)]
+use crate::mods_webview;
+#[cfg(windows)]
 use crate::navigation;
 #[cfg(windows)]
 use crate::new_window_webview;
@@ -113,7 +115,9 @@ impl App {
         // The chrome document owns the browser shortcuts. WebView2 must not
         // swallow Ctrl+R/F5/Ctrl+L before the page can turn them into IPC.
         #[cfg(windows)]
-        let chrome_builder = chrome_builder.with_browser_accelerator_keys(false);
+        let chrome_builder = chrome_builder
+            .with_browser_accelerator_keys(false)
+            .with_browser_extensions_enabled(true);
         Ok(chrome_builder.build_as_child(window)?)
     }
 
@@ -347,6 +351,7 @@ impl App {
         #[cfg(windows)]
         let builder = builder
             .with_https_scheme(true)
+            .with_browser_extensions_enabled(true)
             .with_initialization_script(anchor_state.build_script());
         let prefs = Arc::clone(&self.preferences);
         let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
@@ -569,6 +574,16 @@ impl App {
         };
 
         #[cfg(windows)]
+        let mod_sub =
+            match mods_webview::attach(&page, Arc::clone(&self.mods), Arc::clone(&tab_url_cell)) {
+                Ok(sub) => Some(sub),
+                Err(error) => {
+                    eprintln!("Could not attach Pulse Mods injector: {error}");
+                    None
+                }
+            };
+
+        #[cfg(windows)]
         let new_window_sub = match new_window_webview::attach(&page, anchor_state) {
             Ok(sub) => Some(sub),
             Err(error) => {
@@ -581,6 +596,8 @@ impl App {
             // Unregister before dropping `page`; no partial subscription/tab.
             #[cfg(windows)]
             drop(new_window_sub);
+            #[cfg(windows)]
+            drop(mod_sub);
             #[cfg(windows)]
             drop(perm_sub);
             #[cfg(windows)]
@@ -620,6 +637,10 @@ impl App {
         #[cfg(windows)]
         if let Some(sub) = perm_sub {
             self.permission_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = mod_sub {
+            self.mod_subscriptions.insert(id, sub);
         }
         #[cfg(windows)]
         if let Some(sub) = zoom_sub {
@@ -744,7 +765,9 @@ impl App {
             })
             .with_navigation_handler(|url| is_chrome_url(&url));
         #[cfg(windows)]
-        let builder = builder.with_browser_accelerator_keys(false);
+        let builder = builder
+            .with_browser_accelerator_keys(false)
+            .with_browser_extensions_enabled(true);
         let settings = builder
             .build_as_child(window)
             .map_err(|error| error.to_string())?;
@@ -761,6 +784,7 @@ impl App {
         self.push_history();
         self.push_shield();
         self.push_site_permissions();
+        self.push_mods_and_extensions();
         if let Some(section) = self.pending_settings_section.take()
             && let Some(settings) = &self.settings_webview
             && let Ok(section_json) = serde_json::to_string(section)
@@ -862,7 +886,9 @@ impl App {
             })
             .with_navigation_handler(|url| is_chrome_url(&url));
         #[cfg(windows)]
-        let builder = builder.with_browser_accelerator_keys(false);
+        let builder = builder
+            .with_browser_accelerator_keys(false)
+            .with_browser_extensions_enabled(true);
         let titlebar = builder
             .build_as_child(window)
             .map_err(|error| error.to_string())?;
@@ -942,7 +968,9 @@ impl App {
             })
             .with_navigation_handler(|url| is_chrome_url(&url));
         #[cfg(windows)]
-        let builder = builder.with_browser_accelerator_keys(false);
+        let builder = builder
+            .with_browser_accelerator_keys(false)
+            .with_browser_extensions_enabled(true);
         let drawer = builder
             .build_as_child(window)
             .map_err(|error| error.to_string())?;

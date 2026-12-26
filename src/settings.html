@@ -541,6 +541,30 @@
       font-size: 13px;
     }
 
+    .addon-list { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; }
+    .addon-item {
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: rgba(255,255,255,0.025);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .addon-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .addon-title { font-weight: 700; font-size: 13.5px; color: #f8fafc; display: flex; align-items: center; gap: 8px; }
+    .addon-meta { font-size: 11.5px; color: var(--pulse-text-muted); }
+    .addon-actions { display: flex; align-items: center; gap: 8px; }
+    .compat-badge { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; letter-spacing: 0.03em; }
+    .compat-compatible { background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+    .compat-partial { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }
+    .compat-unsupported { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.45); }
+    .addon-warnings { margin: 2px 0 0; padding-left: 16px; font-size: 11.5px; color: #fcd34d; line-height: 1.4; }
+    .addon-warnings.is-unsupported { color: #fca5a5; }
+    .ext-store-row { display: flex; gap: 8px; width: 100%; align-items: center; flex-wrap: wrap; }
+    .ext-store-row input { flex: 1 1 260px; min-width: 180px; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(0,0,0,0.28); color: #f8fafc; font-size: 12.5px; }
+    .addon-empty { padding: 14px 18px; font-size: 12.5px; color: var(--pulse-text-muted); }
+
     @media (max-width: 780px) {
       .sidebar { flex: 0 0 185px; }
       .preset-grid, .stats-strip, .shortcuts-grid { grid-template-columns: 1fr; }
@@ -584,6 +608,10 @@
       <button type="button" class="nav-btn" data-nav="bookmarks" role="tab" aria-selected="false">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10a1 1 0 0 1 1 1v13l-6-3.8L4 17V4a1 1 0 0 1 1-1z"/></svg>
         <span class="simple-only">Bookmarks</span><span class="detailed-only">Bookmarks &amp; Import</span>
+      </button>
+      <button type="button" class="nav-btn" data-nav="extensions" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5a1.5 1.5 0 0 1 3 0V5h3.5a1 1 0 0 1 1 1v3.2a1.5 1.5 0 0 1 0 3V15.5a1 1 0 0 1-1 1H11a1.5 1.5 0 0 1-3 0H4.5a1 1 0 0 1-1-1V12a1.5 1.5 0 0 1 0-3V6a1 1 0 0 1 1-1H8V3.5z"/></svg>
+        <span class="simple-only">Extensions</span><span class="detailed-only">Mods &amp; Extensions</span>
       </button>
       <button type="button" class="nav-btn detailed-only" data-nav="about" role="tab" aria-selected="false">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 9v4.5M10 6.5h.01"/></svg>
@@ -1008,6 +1036,45 @@
         </div>
       </section>
 
+      <section class="section" data-section="extensions" hidden>
+        <h2 class="section-head">Mods &amp; Extensions</h2>
+        <p class="section-sub">Customize sites with lightweight native Pulse Mods or install Chrome Web Store MV3 extensions (with automatic compatibility checks).</p>
+
+        <div class="card" data-search="pulse mods themes css js starter mod">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Pulse Mods</div>
+              <div class="setting-desc">Fast local CSS/JS &amp; accent packs tailored for Pulse — zero extra background processes.</div>
+            </div>
+            <div class="setting-control" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-accent" id="mods-create-starter">Create Starter Mod</button>
+              <button type="button" class="btn" id="mods-pick-folder">Install Folder…</button>
+              <button type="button" class="btn" id="mods-open-folder">Open Folder</button>
+            </div>
+          </div>
+          <div id="mods-list" class="addon-list"></div>
+          <div id="mods-empty" class="addon-empty">No Pulse Mods installed yet. Click <strong>Create Starter Mod</strong> to try one immediately.</div>
+        </div>
+
+        <div class="card" data-search="chrome web store extensions crx zip mv3 compatibility warning">
+          <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:10px;">
+            <div class="setting-info">
+              <div class="setting-title">Chrome Web Store Extensions (MV3 · Beta)</div>
+              <div class="setting-desc">Paste a Chrome Web Store URL or 32-char ID, or load a local unpacked folder / <code>.crx</code> / <code>.zip</code>. Extensions using Chrome-only UI (toolbar popups, <code>side_panel</code>, <code>nativeMessaging</code>) will show a warning below.</div>
+            </div>
+            <div class="ext-store-row">
+              <input id="ext-store-input" type="text" placeholder="https://chromewebstore.google.com/detail/... or 32-char ID" autocomplete="off" spellcheck="false" aria-label="Chrome Web Store URL or extension ID">
+              <button type="button" class="btn btn-accent" id="ext-install-store">Install from Store</button>
+              <button type="button" class="btn" id="ext-pick-folder">Unpacked…</button>
+              <button type="button" class="btn" id="ext-pick-archive">.crx / .zip…</button>
+              <button type="button" class="btn" id="ext-open-folder">Folder</button>
+            </div>
+          </div>
+          <div id="extensions-list" class="addon-list"></div>
+          <div id="extensions-empty" class="addon-empty">No Chrome extensions installed. MV3 content-script extensions work best in WebView2.</div>
+        </div>
+      </section>
+
       <section class="section" data-section="about" hidden>
         <h2 class="section-head">About Pulse Browser</h2>
         <p class="section-sub">Lightweight native Windows browser built with Rust, Wry, WebView2, and adblock-rust.</p>
@@ -1373,6 +1440,129 @@
           send('site_perm.set', JSON.stringify({ permission: kind, allowed: !!e.target.checked }));
         });
       });
+
+      // Mods & Extensions UI wiring
+      document.getElementById('mods-create-starter').addEventListener('click', () => send('mods.create_starter', ''));
+      document.getElementById('mods-pick-folder').addEventListener('click', () => send('mods.pick_folder', ''));
+      document.getElementById('mods-open-folder').addEventListener('click', () => send('mods.open_folder', ''));
+      document.getElementById('ext-pick-folder').addEventListener('click', () => send('ext.pick_folder', ''));
+      document.getElementById('ext-pick-archive').addEventListener('click', () => send('ext.pick_archive', ''));
+      document.getElementById('ext-open-folder').addEventListener('click', () => send('ext.open_folder', ''));
+      const extStoreInput = document.getElementById('ext-store-input');
+      const extInstallBtn = document.getElementById('ext-install-store');
+      const triggerStoreInstall = () => {
+        const val = extStoreInput.value.trim();
+        if (!val) return;
+        send('ext.install_store', val);
+      };
+      extInstallBtn.addEventListener('click', triggerStoreInstall);
+      extStoreInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); triggerStoreInstall(); }
+      });
+
+      window.setModsAndExtensions = payload => {
+        const mods = Array.isArray(payload && payload.mods) ? payload.mods : [];
+        const exts = Array.isArray(payload && payload.extensions) ? payload.extensions : [];
+        const installing = !!(payload && payload.installing);
+        extInstallBtn.disabled = installing;
+        extInstallBtn.textContent = installing ? 'Installing…' : 'Install from Store';
+
+        const modsList = document.getElementById('mods-list');
+        const modsEmpty = document.getElementById('mods-empty');
+        modsList.replaceChildren();
+        modsEmpty.hidden = mods.length > 0;
+        for (const m of mods) {
+          const item = document.createElement('div');
+          item.className = 'addon-item';
+          const head = document.createElement('div');
+          head.className = 'addon-head';
+          const info = document.createElement('div');
+          const title = document.createElement('div');
+          title.className = 'addon-title';
+          title.textContent = `${m.name} v${m.version}`;
+          const meta = document.createElement('div');
+          meta.className = 'addon-meta';
+          meta.textContent = `${m.author ? m.author + ' · ' : ''}${m.rule_count} rule(s)${m.description ? ' — ' + m.description : ''}`;
+          info.append(title, meta);
+          const actions = document.createElement('div');
+          actions.className = 'addon-actions';
+          if (m.accent) {
+            const accentBtn = document.createElement('button');
+            accentBtn.type = 'button';
+            accentBtn.className = 'btn';
+            accentBtn.textContent = `Use ${m.accent}`;
+            accentBtn.addEventListener('click', () => send('mods.apply_accent', m.accent));
+            actions.append(accentBtn);
+          }
+          const toggle = document.createElement('input');
+          toggle.type = 'checkbox';
+          toggle.checked = !!m.enabled;
+          toggle.setAttribute('role', 'switch');
+          toggle.setAttribute('aria-label', `Enable ${m.name}`);
+          toggle.addEventListener('change', () => send('mods.toggle', JSON.stringify({ id: m.id, enabled: toggle.checked })));
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'btn';
+          removeBtn.textContent = 'Remove';
+          removeBtn.addEventListener('click', () => send('mods.remove', m.id));
+          actions.append(toggle, removeBtn);
+          head.append(info, actions);
+          item.append(head);
+          modsList.append(item);
+        }
+
+        const extList = document.getElementById('extensions-list');
+        const extEmpty = document.getElementById('extensions-empty');
+        extList.replaceChildren();
+        extEmpty.hidden = exts.length > 0;
+        for (const ext of exts) {
+          const item = document.createElement('div');
+          item.className = 'addon-item';
+          const head = document.createElement('div');
+          head.className = 'addon-head';
+          const info = document.createElement('div');
+          const title = document.createElement('div');
+          title.className = 'addon-title';
+          title.textContent = `${ext.name} v${ext.version}`;
+          const compat = (ext.compatibility && ext.compatibility.level) || 'partial';
+          const badge = document.createElement('span');
+          badge.className = `compat-badge compat-${compat}`;
+          badge.textContent = compat === 'compatible' ? 'Compatible' : compat === 'partial' ? 'Partial support' : 'May not work';
+          title.append(badge);
+          const meta = document.createElement('div');
+          meta.className = 'addon-meta';
+          meta.textContent = ext.description || ext.id;
+          info.append(title, meta);
+          const actions = document.createElement('div');
+          actions.className = 'addon-actions';
+          const toggle = document.createElement('input');
+          toggle.type = 'checkbox';
+          toggle.checked = !!ext.enabled;
+          toggle.setAttribute('role', 'switch');
+          toggle.setAttribute('aria-label', `Enable ${ext.name}`);
+          toggle.addEventListener('change', () => send('ext.toggle', JSON.stringify({ id: ext.id, enabled: toggle.checked })));
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'btn';
+          removeBtn.textContent = 'Remove';
+          removeBtn.addEventListener('click', () => send('ext.remove', ext.id));
+          actions.append(toggle, removeBtn);
+          head.append(info, actions);
+          item.append(head);
+          const warnings = (ext.compatibility && Array.isArray(ext.compatibility.warnings)) ? ext.compatibility.warnings : [];
+          if (warnings.length > 0) {
+            const ul = document.createElement('ul');
+            ul.className = compat === 'unsupported' ? 'addon-warnings is-unsupported' : 'addon-warnings';
+            for (const w of warnings) {
+              const li = document.createElement('li');
+              li.textContent = w;
+              ul.append(li);
+            }
+            item.append(ul);
+          }
+          extList.append(item);
+        }
+      };
 
       send('settings.ready', '');
     })();

@@ -1,8 +1,10 @@
 use url::Url;
 
 pub mod bookmarks;
+pub mod extensions;
 pub mod history;
 pub mod import;
+pub mod mods;
 pub mod preferences;
 pub mod session;
 pub mod shield;

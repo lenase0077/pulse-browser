@@ -381,6 +381,7 @@ impl App {
         self.push_zoom();
         self.push_shield();
         self.push_site_permissions();
+        self.push_mods_and_extensions();
         self.push_downloads();
         self.push_bookmarks();
         self.push_history();
@@ -450,6 +451,28 @@ impl App {
             "window.setHistory?.({json}); window.setHistoryEnabled?.({}); window.setHistoryWritable?.({}); window.setHistoryError?.({error}); window.setHistorySafetyWarning?.({warning});",
             self.history_enabled, self.history_writable
         ));
+    }
+
+    pub(super) fn push_mods_and_extensions(&self) {
+        if !self.settings_ready {
+            return;
+        }
+        let Some(settings) = &self.settings_webview else {
+            return;
+        };
+        let mod_views: Vec<_> = self
+            .mods
+            .read()
+            .map(|list| list.iter().map(|m| m.to_view()).collect())
+            .unwrap_or_default();
+        let payload = serde_json::json!({
+            "mods": mod_views,
+            "extensions": self.extensions,
+            "installing": self.extension_installing.load(Ordering::Relaxed),
+        });
+        if let Ok(json) = serde_json::to_string(&payload) {
+            let _ = settings.evaluate_script(&format!("window.setModsAndExtensions?.({json})"));
+        }
     }
 
     pub(super) fn set_history_status(&self, message: &str) {

@@ -172,6 +172,8 @@ impl App {
             #[cfg(windows)]
             self.permission_subscriptions.remove(&id);
             #[cfg(windows)]
+            self.mod_subscriptions.remove(&id);
+            #[cfg(windows)]
             self.zoom_subscriptions.remove(&id);
             #[cfg(windows)]
             self.audio_subscriptions.remove(&id);
@@ -407,6 +409,8 @@ impl App {
         self.new_window_subscriptions.remove(&id);
         #[cfg(windows)]
         self.permission_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.mod_subscriptions.remove(&id);
         #[cfg(windows)]
         self.zoom_subscriptions.remove(&id);
         #[cfg(windows)]

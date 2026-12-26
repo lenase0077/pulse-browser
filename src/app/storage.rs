@@ -161,6 +161,52 @@ pub(super) fn load_initial_wallpaper(path: &Path) -> Option<Vec<u8>> {
         .filter(|b| crate::start_page::detect_safe_image_mime(b).is_some())
 }
 
+/// Spawns a hidden PowerShell `FolderBrowserDialog` without flashing a console
+/// window and delivers the selected folder path via `BrowserEvent`.
+pub(super) fn spawn_folder_picker(
+    proxy: EventLoopProxy<BrowserEvent>,
+    description: &'static str,
+    build_event: fn(Option<PathBuf>) -> BrowserEvent,
+) {
+    thread::spawn(move || {
+        let ps_script = format!(
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+             Add-Type -AssemblyName System.Windows.Forms; \
+             $dlg = New-Object System.Windows.Forms.FolderBrowserDialog; \
+             $dlg.Description = '{description}'; \
+             $dlg.ShowNewFolderButton = $false; \
+             if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ \
+               Write-Output $dlg.SelectedPath \
+             }}"
+        );
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &ps_script,
+        ]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let picked = cmd.output().ok().and_then(|out| {
+            if !out.status.success() {
+                return None;
+            }
+            let text = String::from_utf8(out.stdout).ok()?;
+            let trimmed = text.trim();
+            (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+        });
+        let _ = proxy.send_event(build_event(picked));
+    });
+}
+
 /// Spawns a hidden PowerShell `OpenFileDialog` without flashing a console
 /// window and delivers the selected path via `BrowserEvent`.
 pub(super) fn spawn_file_picker(

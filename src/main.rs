@@ -10,11 +10,15 @@ mod context_menu_webview;
 #[cfg(debug_assertions)]
 mod dev_ui;
 #[cfg(windows)]
+mod extensions_webview;
+#[cfg(windows)]
 mod favicon_webview;
 #[cfg(windows)]
 mod find_webview;
 #[cfg(windows)]
 mod fullscreen_webview;
+#[cfg(windows)]
+mod mods_webview;
 #[cfg(windows)]
 mod navigation;
 #[cfg(windows)]

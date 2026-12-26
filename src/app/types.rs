@@ -402,6 +402,22 @@ pub(super) enum BrowserEvent {
     WallpaperPicked(Option<PathBuf>),
     /// Start page "+ Add shortcut" action clicked while on the exact home URL.
     OpenAddShortcut,
+    /// Folder picker result for installing a Pulse Mod.
+    ModFolderPicked(Option<PathBuf>),
+    /// Folder picker result for loading an unpacked MV3 extension.
+    ExtensionFolderPicked(Option<PathBuf>),
+    /// Archive picker result for installing a `.crx` or `.zip` extension.
+    ExtensionArchivePicked(Option<PathBuf>),
+    /// Background Chrome Web Store CRX download & extraction finished.
+    ChromeStoreExtensionFetched {
+        result: Result<pulse_browser::extensions::InstalledExtension, String>,
+    },
+    /// WebView2 finished registering an extension in the profile.
+    #[cfg(windows)]
+    ExtensionRuntimeLoaded {
+        id: String,
+        result: Result<String, String>,
+    },
     /// Real PNG favicon fetched for a tab as a `data:image/png;base64,...` URI.
     #[cfg(windows)]
     FaviconChanged {

@@ -14,6 +14,8 @@ use pulse_browser::tabs::TabId;
 #[cfg(windows)]
 use crate::audio_webview;
 #[cfg(windows)]
+use crate::extensions_webview;
+#[cfg(windows)]
 use crate::find_webview;
 #[cfg(windows)]
 use crate::fullscreen_webview;
@@ -1178,6 +1180,179 @@ impl App {
                     true,
                 );
                 self.set_status("Custom wallpaper removed");
+            }
+            "mods.pick_folder" => {
+                crate::app::storage::spawn_folder_picker(
+                    self.proxy.clone(),
+                    "Select Pulse Mod folder (containing mod.json)",
+                    BrowserEvent::ModFolderPicked,
+                );
+            }
+            "mods.create_starter" => {
+                match pulse_browser::mods::create_starter_mod(&self.mods_dir) {
+                    Ok(m) => {
+                        if let Ok(mut list) = self.mods.write() {
+                            *list = pulse_browser::mods::load_mods_from_dir(&self.mods_dir);
+                        }
+                        self.push_mods_and_extensions();
+                        self.set_status(&format!("Created starter mod: {}", m.name));
+                    }
+                    Err(err) => self.set_status(&format!("Could not create starter mod: {err}")),
+                }
+            }
+            "mods.open_folder" => {
+                let _ = std::fs::create_dir_all(&self.mods_dir);
+                let _ = std::process::Command::new("explorer")
+                    .arg(&self.mods_dir)
+                    .spawn();
+            }
+            "mods.toggle" => {
+                #[derive(serde::Deserialize)]
+                struct ModToggle {
+                    id: String,
+                    enabled: bool,
+                }
+                if let Ok(req) = serde_json::from_str::<ModToggle>(value) {
+                    if let Err(err) =
+                        pulse_browser::mods::set_mod_enabled(&self.mods_dir, &req.id, req.enabled)
+                    {
+                        self.set_status(&err);
+                        return true;
+                    }
+                    if let Ok(mut list) = self.mods.write() {
+                        *list = pulse_browser::mods::load_mods_from_dir(&self.mods_dir);
+                    }
+                    self.push_mods_and_extensions();
+                }
+            }
+            "mods.remove" => {
+                if let Err(err) = pulse_browser::mods::remove_mod(&self.mods_dir, value) {
+                    self.set_status(&err);
+                    return true;
+                }
+                if let Ok(mut list) = self.mods.write() {
+                    *list = pulse_browser::mods::load_mods_from_dir(&self.mods_dir);
+                }
+                self.push_mods_and_extensions();
+                self.set_status("Pulse Mod removed");
+            }
+            "mods.apply_accent" => {
+                if let Some(hex) = validate_hex_color(value.trim()) {
+                    self.update_preferences(
+                        |prefs| {
+                            prefs.accent_override = Some(hex);
+                        },
+                        true,
+                    );
+                }
+            }
+            "ext.open_folder" => {
+                let _ = std::fs::create_dir_all(&self.extensions_dir);
+                let _ = std::process::Command::new("explorer")
+                    .arg(&self.extensions_dir)
+                    .spawn();
+            }
+            "ext.pick_folder" => {
+                crate::app::storage::spawn_folder_picker(
+                    self.proxy.clone(),
+                    "Select unpacked Chrome MV3 extension folder (containing manifest.json)",
+                    BrowserEvent::ExtensionFolderPicked,
+                );
+            }
+            "ext.pick_archive" => {
+                crate::app::storage::spawn_file_picker(
+                    self.proxy.clone(),
+                    "Install Chrome Extension (.crx or .zip)",
+                    "Chrome Extensions (*.crx;*.zip)|*.crx;*.zip|All files (*.*)|*.*",
+                    BrowserEvent::ExtensionArchivePicked,
+                );
+            }
+            "ext.install_store" => {
+                let Some(ext_id) = pulse_browser::extensions::extract_chrome_store_id(value) else {
+                    self.set_status("Enter a valid Chrome Web Store URL or 32-char extension ID");
+                    return true;
+                };
+                if self
+                    .extension_installing
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    self.set_status("Extension install already in progress");
+                    return true;
+                }
+                self.push_mods_and_extensions();
+                self.set_status("Downloading extension from Chrome Web Store...");
+                let ext_dir = self.extensions_dir.clone();
+                let state_path = self.extensions_state_path.clone();
+                let proxy = self.proxy.clone();
+                let installing = std::sync::Arc::clone(&self.extension_installing);
+                std::thread::spawn(move || {
+                    let result = (|| {
+                        #[cfg(windows)]
+                        let bytes = {
+                            let tmp = ext_dir.join(format!(".dl-{ext_id}.crx"));
+                            pulse_browser::extensions::download_chrome_store_crx(&ext_id, &tmp)?
+                        };
+                        #[cfg(not(windows))]
+                        let bytes: Vec<u8> =
+                            return Err("Chrome Web Store download is Windows-only".to_string());
+                        pulse_browser::extensions::install_crx_or_zip_bytes(
+                            &ext_id,
+                            &bytes,
+                            &ext_dir,
+                            &state_path,
+                        )
+                    })();
+                    installing.store(false, Ordering::Relaxed);
+                    let _ = proxy.send_event(BrowserEvent::ChromeStoreExtensionFetched { result });
+                });
+            }
+            "ext.toggle" => {
+                #[derive(serde::Deserialize)]
+                struct ExtToggle {
+                    id: String,
+                    enabled: bool,
+                }
+                if let Ok(req) = serde_json::from_str::<ExtToggle>(value) {
+                    if let Err(err) = pulse_browser::extensions::set_extension_state_enabled(
+                        &self.extensions_state_path,
+                        &req.id,
+                        req.enabled,
+                    ) {
+                        self.set_status(&err);
+                        return true;
+                    }
+                    if let Some(ext) = self.extensions.iter_mut().find(|e| e.id == req.id) {
+                        ext.enabled = req.enabled;
+                    }
+                    #[cfg(windows)]
+                    if let Some(chrome) = &self.chrome
+                        && let Some(rt_id) = self.extension_runtime_ids.get(&req.id)
+                    {
+                        let _ =
+                            extensions_webview::set_extension_enabled(chrome, rt_id, req.enabled);
+                    }
+                    self.push_mods_and_extensions();
+                }
+            }
+            "ext.remove" => {
+                #[cfg(windows)]
+                if let Some(chrome) = &self.chrome
+                    && let Some(rt_id) = self.extension_runtime_ids.remove(value)
+                {
+                    let _ = extensions_webview::remove_extension(chrome, &rt_id);
+                }
+                if let Err(err) = pulse_browser::extensions::remove_installed_extension(
+                    value,
+                    &self.extensions_dir,
+                    &self.extensions_state_path,
+                ) {
+                    self.set_status(&err);
+                    return true;
+                }
+                self.extensions.retain(|e| e.id != value);
+                self.push_mods_and_extensions();
+                self.set_status("Extension removed");
             }
             "prefs.set_widget_clock" => {
                 let Some(enabled) = parse_bool_flag(value) else {

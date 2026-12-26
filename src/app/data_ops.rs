@@ -424,4 +424,41 @@ impl App {
         // Membership validated native; `navigate` re-checks `is_page_url`.
         self.navigate(&url);
     }
+
+    pub(super) fn register_installed_extension(
+        &mut self,
+        ext: pulse_browser::extensions::InstalledExtension,
+    ) {
+        let compat = ext.compatibility.level;
+        let warnings = ext.compatibility.warnings.clone();
+        let name = ext.name.clone();
+        let ext_id = ext.id.clone();
+        let folder = std::path::PathBuf::from(&ext.folder);
+        self.extensions.retain(|e| e.id != ext_id);
+        self.extensions.push(ext);
+        self.extensions
+            .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        #[cfg(windows)]
+        if let Some(chrome) = &self.chrome {
+            let id_for_cb = ext_id.clone();
+            let proxy = self.proxy.clone();
+            let _ = crate::extensions_webview::add_extension(chrome, &folder, move |result| {
+                let _ = proxy.send_event(super::types::BrowserEvent::ExtensionRuntimeLoaded {
+                    id: id_for_cb,
+                    result,
+                });
+            });
+        }
+        self.push_mods_and_extensions();
+        if compat == pulse_browser::extensions::CompatibilityLevel::Unsupported {
+            let detail = warnings.first().map(String::as_str).unwrap_or("");
+            self.set_status(&format!(
+                "Installed {name} — WARNING: may not work ({detail})"
+            ));
+        } else if compat == pulse_browser::extensions::CompatibilityLevel::Partial {
+            self.set_status(&format!("Installed {name} (partial WebView2 support)"));
+        } else {
+            self.set_status(&format!("Installed extension: {name}"));
+        }
+    }
 }
