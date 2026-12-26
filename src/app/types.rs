@@ -110,9 +110,7 @@ pub(super) struct BookmarkMenuOpenCommand {
     #[serde(default)]
     pub(super) align_right: bool,
     #[serde(default)]
-    pub(super) overflow_folders: Vec<String>,
-    #[serde(default)]
-    pub(super) overflow_urls: Vec<String>,
+    pub(super) overflow_start: usize,
     #[serde(default)]
     pub(super) height: u32,
 }

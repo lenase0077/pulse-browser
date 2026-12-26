@@ -4200,6 +4200,7 @@
       let bookmarkMenuEditingUrl = '';
       let floatingBookmarkMenuActive = { mode: '', rootFolder: '' };
       let barEntries = [];
+      let overflowStartIndex = -1;
       let overflowedBookmarkEntries = [];
       let bookmarkTree = { name: '', path: '', folders: new Map(), bookmarks: [] };
 
@@ -4329,16 +4330,14 @@
         bookmarkMenuState.query = '';
         bookmarkMenuEditingUrl = '';
         if (bookmarkMenuState.mode === 'overflow') {
-          const rebuilt = [];
-          const ovFolders = Array.isArray(payload.overflow_folders) ? payload.overflow_folders : [];
-          for (const fname of ovFolders) {
-            rebuilt.push({ kind: 'folder', name: fname });
-          }
-          const ovUrls = new Set(Array.isArray(payload.overflow_urls) ? payload.overflow_urls : []);
-          for (const item of bookmarkTree.bookmarks) {
-            if (item && ovUrls.has(item.url)) rebuilt.push({ kind: 'bookmark', item });
-          }
-          overflowedBookmarkEntries = rebuilt;
+          const allRootEntries = [
+            ...Array.from(bookmarkTree.folders.keys()).map(name => ({ kind: 'folder', name })),
+            ...bookmarkTree.bookmarks.map(item => ({ kind: 'bookmark', item }))
+          ];
+          const start = typeof payload.overflow_start === 'number' && payload.overflow_start >= 0
+            ? payload.overflow_start
+            : 0;
+          overflowedBookmarkEntries = allRootEntries.slice(start);
         }
         renderBookmarkMenu();
         requestFloatingBookmarkMenuResize();
@@ -4623,8 +4622,6 @@
             send('bookmark_menu.close', '');
             return;
           }
-          const overflowFolders = overflowedBookmarkEntries.filter(e => e.kind === 'folder').map(e => e.name);
-          const overflowUrls = overflowedBookmarkEntries.filter(e => e.kind === 'bookmark' && e.item).map(e => e.item.url);
           floatingBookmarkMenuActive = { mode: 'overflow', rootFolder: '' };
           syncActiveBookmarkTriggers();
           send('bookmark_menu.open', JSON.stringify({
@@ -4632,8 +4629,7 @@
             path: '',
             anchor_left: 0,
             align_right: true,
-            overflow_folders: overflowFolders,
-            overflow_urls: overflowUrls,
+            overflow_start: Math.max(0, overflowStartIndex),
             height: estimateMenuHeight(overflowedBookmarkEntries.length)
           }));
           return;
@@ -4662,18 +4658,28 @@
         }
         const avail = bookmarksList.clientWidth || 0;
         if (!avail) {
+          overflowStartIndex = -1;
           overflowedBookmarkEntries = [];
           bookmarksOverflowBtn.hidden = true;
           return;
         }
         const listLeft = bookmarksList.offsetLeft || 0;
-        const nextOverflow = [];
+        let firstOverflow = -1;
         for (let i = 0; i < children.length; i++) {
           const el = children[i];
           const right = ((el.offsetLeft || 0) - listLeft) + (el.offsetWidth || 0);
           if (right > avail && barEntries[i]) {
-            if (el.dataset) el.dataset.overflowed = 'true';
-            nextOverflow.push(barEntries[i]);
+            firstOverflow = i;
+            break;
+          }
+        }
+        overflowStartIndex = firstOverflow;
+        const nextOverflow = [];
+        if (firstOverflow >= 0) {
+          for (let i = firstOverflow; i < children.length; i++) {
+            const el = children[i];
+            if (el && el.dataset) el.dataset.overflowed = 'true';
+            if (barEntries[i]) nextOverflow.push(barEntries[i]);
           }
         }
         overflowedBookmarkEntries = nextOverflow;

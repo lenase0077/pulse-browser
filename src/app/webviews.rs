@@ -1238,8 +1238,7 @@ impl App {
         let payload = serde_json::json!({
             "mode": req.mode,
             "path": req.path,
-            "overflow_folders": req.overflow_folders,
-            "overflow_urls": req.overflow_urls,
+            "overflow_start": req.overflow_start,
         });
         let script = format!("window.openBookmarkMenuPayload?.({payload})");
         self.position_bookmark_menu();
