@@ -104,8 +104,22 @@ impl ApplicationHandler<BrowserEvent> for App {
         #[cfg(windows)]
         {
             let proxy = self.proxy.clone();
+            let saved_grants = self
+                .site_permissions
+                .read()
+                .map(|sp| {
+                    let mut list = Vec::new();
+                    for (origin, kinds) in &sp.grants {
+                        for &kind in kinds {
+                            list.push((origin.clone(), kind));
+                        }
+                    }
+                    list
+                })
+                .unwrap_or_default();
             if let Err(error) = permissions::start(
                 self.chrome.as_ref().expect("chrome ready"),
+                saved_grants,
                 Box::new(move |result| {
                     let _ = proxy.send_event(BrowserEvent::PermissionsChecked(result));
                 }),
@@ -454,11 +468,18 @@ impl ApplicationHandler<BrowserEvent> for App {
                 }
             }
             BrowserEvent::PermissionDenied { tab, origin, kind } => {
-                if tab == self.tabs.active_id() {
-                    self.set_status(&format!(
-                        "{} blocked for {origin} — manage in Customize (Ctrl+,)",
-                        kind.label()
-                    ));
+                if tab == self.tabs.active_id()
+                    && let Some(chrome) = &self.chrome
+                {
+                    let payload = serde_json::json!({
+                        "origin": origin,
+                        "permission": kind.id(),
+                        "label": kind.label(),
+                    });
+                    if let Ok(json) = serde_json::to_string(&payload) {
+                        let _ = chrome
+                            .evaluate_script(&format!("window.showPermissionPrompt?.({json})"));
+                    }
                 }
             }
             BrowserEvent::ShieldListsUpdated { result, silent } => match result {

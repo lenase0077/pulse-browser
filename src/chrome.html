@@ -2418,8 +2418,30 @@
     body[data-surface="drawer"] .sidebar-titlebar,
     body[data-surface="drawer"] .tabstrip,
     body[data-surface="drawer"] .toolbar,
+    #permission-prompt-panel .bookmark-save-bar {
+      justify-content: flex-start;
+      padding: 0 14px;
+      gap: 10px;
+      flex-wrap: nowrap;
+      overflow: hidden;
+    }
+    #permission-prompt-panel #perm-prompt-text {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #permission-prompt-panel .action-btn {
+      flex: 0 0 auto;
+    }
+    #permission-prompt-panel #perm-prompt-close {
+      flex: 0 0 auto;
+    }
     body[data-surface="drawer"] #bookmarks-panel,
     body[data-surface="drawer"] #bookmark-save-panel,
+    body[data-surface="drawer"] #shortcut-add-panel,
+    body[data-surface="drawer"] #permission-prompt-panel,
     body[data-surface="drawer"] #tab-menu-panel,
     body[data-surface="drawer"] #omnibox-panel,
     body[data-surface="drawer"] #command-panel,
@@ -2755,6 +2777,15 @@
       <button type="button" id="shortcut-add-close" aria-label="Cancel add shortcut" title="Close">&#10005;</button>
     </form>
   </nav>
+  <nav class="panel" id="permission-prompt-panel" aria-label="Permission request" hidden>
+    <div class="bookmark-save-bar">
+      <span class="bookmark-save-label" id="perm-prompt-text">Site wants permission</span>
+      <button type="button" class="action-btn action-btn-accent" id="perm-prompt-allow">Allow</button>
+      <button type="button" class="action-btn" id="perm-prompt-allow-reload">Allow &amp; reload</button>
+      <button type="button" class="action-btn" id="perm-prompt-block">Block</button>
+      <button type="button" id="perm-prompt-close" aria-label="Dismiss permission prompt" title="Dismiss">&#10005;</button>
+    </div>
+  </nav>
   <nav class="panel" id="tab-menu-panel" aria-label="Tab actions" hidden>
     <div class="tab-menu-bar">
       <span class="tab-menu-label" id="tab-menu-title">Tab actions</span>
@@ -3056,6 +3087,13 @@
       const shortcutAddUrl = document.getElementById('shortcut-add-url');
       const shortcutAddTitle = document.getElementById('shortcut-add-title');
       const shortcutAddClose = document.getElementById('shortcut-add-close');
+      const permissionPromptPanel = document.getElementById('permission-prompt-panel');
+      const permPromptText = document.getElementById('perm-prompt-text');
+      const permPromptAllow = document.getElementById('perm-prompt-allow');
+      const permPromptAllowReload = document.getElementById('perm-prompt-allow-reload');
+      const permPromptBlock = document.getElementById('perm-prompt-block');
+      const permPromptClose = document.getElementById('perm-prompt-close');
+      let pendingPermPrompt = null;
       const newTab = document.getElementById('new-tab');
       const form = document.getElementById('address-form');
       const address = document.getElementById('address');
@@ -3604,7 +3642,7 @@
       let openPanel = '';
       const panelOpen = () => openPanel !== '';
       const isTransientPanel = name =>
-        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'shortcut-add' || name === 'command';
+        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'shortcut-add' || name === 'permission-prompt' || name === 'command';
       window.dismissTransientPanels = () => {
         if (isTransientPanel(openPanel)) setOpenPanel('');
       };
@@ -3616,7 +3654,7 @@
           const pinnedBar = document.body && document.body.dataset && document.body.dataset.layout === 'top' && document.body.dataset.bookmarksBar === 'on';
           return pinnedBar ? 'closed' : 'compact';
         }
-        if (which === 'bookmark-save' || which === 'shortcut-add' || which === 'tab-menu') return 'compact';
+        if (which === 'bookmark-save' || which === 'shortcut-add' || which === 'permission-prompt' || which === 'tab-menu') return 'compact';
         return which === 'find' ? 'compact' : 'open';
       };
       const panelElements = which => {
@@ -3627,6 +3665,7 @@
         if (which === 'omnibox') return { panel: omniboxPanel, button: address };
         if (which === 'bookmark-save') return { panel: bookmarkSavePanel, button: addressBookmark || bookmarksButton };
         if (which === 'shortcut-add') return { panel: shortcutAddPanel, button: address };
+        if (which === 'permission-prompt') return { panel: permissionPromptPanel, button: address };
         if (which === 'tab-menu') return { panel: tabMenuPanel, button: tabItems };
         if (which === 'downloads') return { panel: downloadsPanel, button: downloadsButton || customizeButton };
         return { panel: bookmarksPanel, button: bookmarksButton };
@@ -3678,7 +3717,7 @@
 
       const setOpenPanel = which => {
         const next =
-          (which === 'bookmarks' || which === 'bookmark-save' || which === 'shortcut-add' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
+          (which === 'bookmarks' || which === 'bookmark-save' || which === 'shortcut-add' || which === 'permission-prompt' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
            which === 'command' || which === 'find' || which === 'downloads' || which === 'omnibox')
             ? which
             : '';
@@ -3704,6 +3743,7 @@
         bookmarksButton.setAttribute('aria-expanded', String(next === 'bookmarks'));
         if (bookmarkSavePanel) bookmarkSavePanel.hidden = next !== 'bookmark-save';
         if (shortcutAddPanel) shortcutAddPanel.hidden = next !== 'shortcut-add';
+        if (permissionPromptPanel) permissionPromptPanel.hidden = next !== 'permission-prompt';
         if (tabMenuPanel) tabMenuPanel.hidden = next !== 'tab-menu';
         historyPanel.hidden = next !== 'history';
         customizePanel.hidden = next !== 'customize';
@@ -5143,9 +5183,42 @@
           }
         }
       });
+      window.showPermissionPrompt = payload => {
+        if (isDrawerSurface || isTitlebarSurface) return;
+        if (!payload || typeof payload.origin !== 'string' || typeof payload.permission !== 'string') return;
+        const label = typeof payload.label === 'string' && payload.label ? payload.label : payload.permission;
+        let host = payload.origin;
+        try { host = new URL(payload.origin).host || payload.origin; } catch {}
+        pendingPermPrompt = { origin: payload.origin, permission: payload.permission, label };
+        if (permPromptText) {
+          permPromptText.textContent = `${host} wants to use your ${label}`;
+          permPromptText.title = payload.origin;
+        }
+        setOpenPanel('permission-prompt');
+      };
+      const respondPermissionPrompt = (allowed, reload) => {
+        const pending = pendingPermPrompt;
+        pendingPermPrompt = null;
+        setOpenPanel('');
+        if (!pending) return;
+        send('site_perm.respond', JSON.stringify({
+          origin: pending.origin,
+          permission: pending.permission,
+          allowed: !!allowed,
+          reload: !!reload
+        }));
+      };
+      if (permPromptAllow) permPromptAllow.addEventListener('click', () => respondPermissionPrompt(true, false));
+      if (permPromptAllowReload) permPromptAllowReload.addEventListener('click', () => respondPermissionPrompt(true, true));
+      if (permPromptBlock) permPromptBlock.addEventListener('click', () => respondPermissionPrompt(false, false));
+      if (permPromptClose) permPromptClose.addEventListener('click', () => {
+        pendingPermPrompt = null;
+        setOpenPanel('');
+      });
+
       if (typeof window.addEventListener === 'function') {
         window.addEventListener('blur', () => {
-          if (isTransientPanel(openPanel)) {
+          if (isTransientPanel(openPanel) && openPanel !== 'permission-prompt') {
             omniboxIndex = -1;
             setOpenPanel('');
           }

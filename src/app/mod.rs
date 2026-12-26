@@ -46,6 +46,8 @@ use crate::navigation;
 #[cfg(windows)]
 use crate::new_window_webview;
 #[cfg(windows)]
+use crate::permissions;
+#[cfg(windows)]
 use crate::shield_webview;
 #[cfg(windows)]
 use crate::zoom_webview;
@@ -114,6 +116,9 @@ struct App {
     /// Trusted `<a target="_blank">` new-window observers by `TabId`.
     #[cfg(windows)]
     new_window_subscriptions: HashMap<TabId, new_window_webview::NewWindowSubscription>,
+    /// Per-page `PermissionRequested` observers by `TabId`.
+    #[cfg(windows)]
+    permission_subscriptions: HashMap<TabId, permissions::PermissionSubscription>,
     /// Shared native Brave `adblock-rust` filter engine.
     shield_engine: Arc<RwLock<ShieldEngine>>,
     /// Base `%LOCALAPPDATA%\Pulse Browser` directory (for `shield.dat` snapshot cache).
@@ -359,6 +364,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         zoom_subscriptions: HashMap::new(),
         #[cfg(windows)]
         new_window_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        permission_subscriptions: HashMap::new(),
         shield_engine,
         data_directory: data_directory.clone(),
         filters_path,

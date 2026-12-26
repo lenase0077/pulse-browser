@@ -18,6 +18,8 @@ use crate::find_webview;
 #[cfg(windows)]
 use crate::fullscreen_webview;
 #[cfg(windows)]
+use crate::permissions;
+#[cfg(windows)]
 use crate::privacy_webview;
 
 use super::App;
@@ -27,7 +29,7 @@ use super::security::{
 };
 use super::types::{
     BookmarkEditCommand, BrowserEvent, Command, DrawerPanel, HOME, PanelMode,
-    SitePermissionCommand, WorkspaceId, ZOOM_STEP,
+    PermissionPromptResponse, SitePermissionCommand, WorkspaceId, ZOOM_STEP,
 };
 
 /// Parses a strict boolean string flag from trusted chrome IPC.
@@ -866,45 +868,77 @@ impl App {
         true
     }
 
+    fn apply_site_permission(
+        &mut self,
+        origin_raw: &str,
+        kind: SitePermission,
+        allowed: bool,
+        reload: bool,
+    ) {
+        if !self.site_permissions_writable {
+            self.set_status("Site permissions are disabled; file was not changed");
+            return;
+        }
+        let Some(origin) = normalize_origin(origin_raw) else {
+            self.set_status("Cannot change permissions for this page");
+            return;
+        };
+        let mut next = match self.site_permissions.read() {
+            Ok(g) => g.clone(),
+            Err(_) => return,
+        };
+        if let Err(error) = next.set_allowed(&origin, kind, allowed) {
+            self.set_status(&error.to_string());
+            return;
+        }
+        if let Err(error) = next.save(&self.site_permissions_path) {
+            self.set_status(&format!("Could not save site permissions: {error}"));
+            return;
+        }
+        if let Ok(mut g) = self.site_permissions.write() {
+            *g = next;
+        }
+        #[cfg(windows)]
+        {
+            if let Some(chrome) = &self.chrome
+                && let Err(error) =
+                    permissions::set_profile_permission(chrome, &origin, kind, allowed)
+            {
+                eprintln!("Could not sync profile permission: {error}");
+            }
+            if let Some(page) = self.pages.get(&self.tabs.active_id()) {
+                let _ = permissions::set_profile_permission(page, &origin, kind, allowed);
+            }
+        }
+        self.site_permissions_error = None;
+        self.push_site_permissions();
+        let verb = if allowed { "Allowed" } else { "Blocked" };
+        self.set_status(&format!("{verb} {} for {origin}", kind.label()));
+        if reload {
+            self.reload_active();
+        }
+    }
+
     fn handle_prefs_privacy_command(&mut self, action: &str, value: &str) -> bool {
         match action {
             "site_perm.set" => {
-                if !self.site_permissions_writable {
-                    self.set_status("Site permissions are disabled; file was not changed");
-                    return true;
-                }
                 let Ok(req) = serde_json::from_str::<SitePermissionCommand>(value) else {
                     return true;
                 };
                 let Some(kind) = SitePermission::parse_id(&req.permission) else {
                     return true;
                 };
-                let Some(origin) = normalize_origin(self.tabs.active_url()) else {
-                    self.set_status("Cannot change permissions for this page");
+                let origin = self.tabs.active_url().to_string();
+                self.apply_site_permission(&origin, kind, req.allowed, false);
+            }
+            "site_perm.respond" => {
+                let Ok(req) = serde_json::from_str::<PermissionPromptResponse>(value) else {
                     return true;
                 };
-                let mut next = match self.site_permissions.read() {
-                    Ok(g) => g.clone(),
-                    Err(_) => return true,
+                let Some(kind) = SitePermission::parse_id(&req.permission) else {
+                    return true;
                 };
-                if let Err(error) = next.set_allowed(&origin, kind, req.allowed) {
-                    self.set_status(&error.to_string());
-                    return true;
-                }
-                if let Err(error) = next.save(&self.site_permissions_path) {
-                    self.set_status(&format!("Could not save site permissions: {error}"));
-                    return true;
-                }
-                if let Ok(mut g) = self.site_permissions.write() {
-                    *g = next;
-                }
-                self.site_permissions_error = None;
-                self.push_site_permissions();
-                let verb = if req.allowed { "Allowed" } else { "Blocked" };
-                self.set_status(&format!(
-                    "{verb} {} for {origin} (reload page to apply)",
-                    kind.label()
-                ));
+                self.apply_site_permission(&req.origin, kind, req.allowed, req.reload);
             }
             "shield.update_lists" => {
                 self.spawn_shield_list_update(false, Duration::ZERO);

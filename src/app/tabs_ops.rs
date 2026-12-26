@@ -170,6 +170,8 @@ impl App {
             #[cfg(windows)]
             self.new_window_subscriptions.remove(&id);
             #[cfg(windows)]
+            self.permission_subscriptions.remove(&id);
+            #[cfg(windows)]
             self.zoom_subscriptions.remove(&id);
             #[cfg(windows)]
             self.audio_subscriptions.remove(&id);
@@ -403,6 +405,8 @@ impl App {
         self.tab_current_urls.remove(&id);
         #[cfg(windows)]
         self.new_window_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.permission_subscriptions.remove(&id);
         #[cfg(windows)]
         self.zoom_subscriptions.remove(&id);
         #[cfg(windows)]

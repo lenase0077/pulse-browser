@@ -2,14 +2,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 
 use pulse_browser::preferences::LayoutMode;
-use pulse_browser::site_permissions::{SitePermission, normalize_origin};
 use pulse_browser::tabs::TabId;
 use winit::window::{Fullscreen, Window};
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
 use wry::{
-    NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebView,
-    WebViewBuilder,
+    NewWindowResponse, PageLoadEvent, PermissionResponse, Rect, WebView, WebViewBuilder,
     dpi::{LogicalPosition, LogicalSize},
     http::{
         Response,
@@ -33,6 +31,8 @@ use crate::fullscreen_webview;
 use crate::navigation;
 #[cfg(windows)]
 use crate::new_window_webview;
+#[cfg(windows)]
+use crate::permissions;
 #[cfg(windows)]
 use crate::privacy_webview;
 #[cfg(windows)]
@@ -234,35 +234,6 @@ impl App {
                     filename,
                     success,
                 });
-            })
-            .with_permission_handler(move |kind| {
-                let perm = match kind {
-                    PermissionKind::Microphone => SitePermission::Microphone,
-                    PermissionKind::Camera => SitePermission::Camera,
-                    PermissionKind::Geolocation => SitePermission::Geolocation,
-                    PermissionKind::Notifications => SitePermission::Notifications,
-                    _ => return PermissionResponse::Deny,
-                };
-                let current_url = tab_url_for_perm
-                    .read()
-                    .map(|g| g.clone())
-                    .unwrap_or_default();
-                let Some(origin) = normalize_origin(&current_url) else {
-                    return PermissionResponse::Deny;
-                };
-                let allowed = site_perms_for_handler
-                    .read()
-                    .is_ok_and(|sp| sp.is_allowed(&origin, perm));
-                if allowed {
-                    PermissionResponse::Allow
-                } else {
-                    let _ = perm_proxy.send_event(BrowserEvent::PermissionDenied {
-                        tab: id,
-                        origin,
-                        kind: perm,
-                    });
-                    PermissionResponse::Deny
-                }
             })
             // Popups never open unmanaged windows. Explicit user gestures
             // (middle-click, Ctrl+Click) and opt-in non-ad new-tab links open
@@ -571,6 +542,26 @@ impl App {
         };
 
         #[cfg(windows)]
+        let perm_sub = match permissions::attach_page_permissions(
+            &page,
+            site_perms_for_handler,
+            tab_url_for_perm,
+            move |origin, kind| {
+                let _ = perm_proxy.send_event(BrowserEvent::PermissionDenied {
+                    tab: id,
+                    origin,
+                    kind,
+                });
+            },
+        ) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach page permission handler: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
         let new_window_sub = match new_window_webview::attach(&page, anchor_state) {
             Ok(sub) => Some(sub),
             Err(error) => {
@@ -583,6 +574,8 @@ impl App {
             // Unregister before dropping `page`; no partial subscription/tab.
             #[cfg(windows)]
             drop(new_window_sub);
+            #[cfg(windows)]
+            drop(perm_sub);
             #[cfg(windows)]
             drop(zoom_sub);
             #[cfg(windows)]
@@ -616,6 +609,10 @@ impl App {
         #[cfg(windows)]
         if let Some(sub) = new_window_sub {
             self.new_window_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = perm_sub {
+            self.permission_subscriptions.insert(id, sub);
         }
         #[cfg(windows)]
         if let Some(sub) = zoom_sub {

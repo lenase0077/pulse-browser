@@ -127,6 +127,7 @@ const ids = [
   'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions',
   'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close',
   'shortcut-add-panel', 'shortcut-add-form', 'shortcut-add-url', 'shortcut-add-title', 'shortcut-add-confirm', 'shortcut-add-close',
+  'permission-prompt-panel', 'perm-prompt-text', 'perm-prompt-allow', 'perm-prompt-allow-reload', 'perm-prompt-block', 'perm-prompt-close',
   'omnibox-panel', 'omnibox-list', 'importer-row', 'import-html',
   'find-panel', 'find-input', 'find-counts', 'find-prev', 'find-next', 'find-close',
   'downloads-button', 'downloads-panel', 'downloads-list', 'downloads-empty', 'downloads-clear', 'downloads-close',
@@ -150,10 +151,10 @@ for (const id of ids) {
   all[id] = new El(tag, id);
   body.append(all[id]);
 }
-for (const id of ['bookmarks-panel', 'bookmark-save-panel', 'shortcut-add-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
+for (const id of ['bookmarks-panel', 'bookmark-save-panel', 'shortcut-add-panel', 'permission-prompt-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
   all[id].hidden = true;
   if (id === 'command-panel') all['command-trigger'].setAttribute('aria-expanded', 'false');
-  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-save-panel' && id !== 'shortcut-add-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
+  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-save-panel' && id !== 'shortcut-add-panel' && id !== 'permission-prompt-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
     all[id.replace('-panel', '-button')].setAttribute('aria-expanded', 'false');
   }
 }
@@ -823,5 +824,25 @@ assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { 
     'titlebar shortcuts must never send panel.set'
   );
 }
+
+// In-chrome permission prompt bar verification.
+window.showPermissionPrompt({ origin: 'https://x.com', permission: 'camera', label: 'Camera' });
+assert.strictEqual(all['permission-prompt-panel'].hidden, false, 'permission prompt opens');
+assert.strictEqual(all['perm-prompt-text'].textContent, 'x.com wants to use your Camera', 'permission prompt shows host and permission');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'compact' }, 'permission prompt requests compact panel');
+all['perm-prompt-allow'].dispatch('click');
+assert.strictEqual(all['permission-prompt-panel'].hidden, true, 'Allow hides permission prompt');
+assert.deepStrictEqual(
+  messages.findLast(m => m.action === 'site_perm.respond'),
+  { action: 'site_perm.respond', value: JSON.stringify({ origin: 'https://x.com', permission: 'camera', allowed: true, reload: false }) },
+  'Allow sends site_perm.respond allowed=true'
+);
+window.showPermissionPrompt({ origin: 'https://x.com', permission: 'microphone', label: 'Microphone' });
+all['perm-prompt-block'].dispatch('click');
+assert.deepStrictEqual(
+  messages.findLast(m => m.action === 'site_perm.respond'),
+  { action: 'site_perm.respond', value: JSON.stringify({ origin: 'https://x.com', permission: 'microphone', allowed: false, reload: false }) },
+  'Block sends site_perm.respond allowed=false'
+);
 
 console.log('PASS: panel exclusivity, IPC transitions, ARIA, Escape and focus');

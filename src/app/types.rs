@@ -222,6 +222,15 @@ pub(super) struct SitePermissionCommand {
     pub(super) allowed: bool,
 }
 
+#[derive(Deserialize)]
+pub(super) struct PermissionPromptResponse {
+    pub(super) origin: String,
+    pub(super) permission: String,
+    pub(super) allowed: bool,
+    #[serde(default)]
+    pub(super) reload: bool,
+}
+
 #[derive(Clone, Serialize)]
 pub(super) struct ImporterOption {
     pub(super) id: &'static str,
