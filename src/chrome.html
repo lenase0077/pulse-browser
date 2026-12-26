@@ -115,7 +115,7 @@
       display: inline-flex;
       align-items: center;
       gap: 2px;
-      margin: 0 6px 4px 0;
+      margin: 0 6px 2px 0;
       padding: 2px;
       border-radius: 7px;
       background: rgba(255, 255, 255, 0.03);
@@ -123,7 +123,7 @@
     }
     .ws-btn {
       position: relative;
-      width: 24px;
+      width: 26px;
       height: 24px;
       border: 0;
       border-radius: 5px;
@@ -254,9 +254,9 @@
 
     .tab {
       position: relative;
-      flex: 0 0 auto;
-      min-width: 104px;
-      max-width: 224px;
+      flex: 0 1 180px;
+      min-width: 120px;
+      max-width: 220px;
       height: 32px;
       display: flex;
       align-items: center;
@@ -515,8 +515,7 @@
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
-      -webkit-mask-image: linear-gradient(90deg, #000 84%, transparent);
-      mask-image: linear-gradient(90deg, #000 84%, transparent);
+      white-space: nowrap;
     }
 
     .tab-close {
@@ -1971,6 +1970,16 @@
     .panel :focus-visible { outline-offset: -2px; }
     .toolbar :focus-visible { outline-offset: 2px; }
     .bookmark-open:focus-visible, .bookmark-remove-item:focus-visible { outline-offset: -2px; }
+    /* Suppress duplicate inner outlines when an enclosing capsule shows :focus-within. */
+    .address-box #address:focus-visible,
+    .drawer-search-wrap input:focus-visible,
+    #command-input:focus-visible,
+    #find-input:focus-visible {
+      outline: none;
+    }
+    #customize-panel[data-detail="simple"] .adv-only {
+      display: none !important;
+    }
 
     /* Vertical Sidebar Layout (Arc / Zen / Opera GX style, zero extra WebView2 processes). */
     body[data-layout="sidebar"] {
@@ -2509,7 +2518,7 @@
       body { font-size: 13px; }
 
       .tabstrip { gap: 3px; padding: 0 0 0 6px; }
-      .tab { min-width: 88px; max-width: 180px; }
+      .tab { flex: 0 1 130px; min-width: 88px; max-width: 180px; }
       .tab-select { max-width: 150px; font-size: 12px; }
       .tab-new { width: 26px; }
       .tabstrip .command-trigger { width: 28px; }
@@ -2553,6 +2562,10 @@
       .tab.is-active { border-color: var(--pulse-focus); }
       .history-disclosure { border-color: var(--pulse-steel-edge); }
       button:focus-visible, input:focus-visible { outline-width: 3px; }
+      .address-box #address:focus-visible,
+      .drawer-search-wrap input:focus-visible,
+      #command-input:focus-visible,
+      #find-input:focus-visible { outline: none; }
     }
 
     @media (forced-colors: active) {
@@ -2584,6 +2597,10 @@
       .bookmarks-error, .status { color: CanvasText; }
       button:disabled, input:disabled, .bookmark-remove-item:disabled { color: GrayText; border-color: GrayText; opacity: 1; }
       button:focus-visible, input:focus-visible, [role="switch"]:focus-visible { outline: 3px solid Highlight; }
+      .address-box #address:focus-visible,
+      .drawer-search-wrap input:focus-visible,
+      #command-input:focus-visible,
+      #find-input:focus-visible { outline: none; }
       ::selection { background: Highlight; color: HighlightText; }
       .tab-items, #bookmarks-list, #history-list, #history-panel { scrollbar-color: auto; }
     }
@@ -2745,7 +2762,7 @@
     <ul id="history-list" aria-label="History"></ul>
     <p class="empty" id="history-empty">No history</p>
   </nav>
-  <nav class="panel" id="customize-panel" data-drawer-tab="all" aria-label="Customize and Performance" hidden>
+  <nav class="panel" id="customize-panel" data-drawer-tab="all" data-detail="simple" aria-label="Customize and Performance" hidden>
     <div class="panel-header">
       <div class="customize-tabs" role="tablist" aria-label="Settings sections">
         <button type="button" class="customize-tab" data-customize-tab="theme" role="tab" aria-selected="true">Theme</button>
@@ -2754,6 +2771,7 @@
         <button type="button" class="customize-tab" data-customize-tab="tools" role="tab" aria-selected="false">Search &amp; Import</button>
       </div>
       <span>
+        <button type="button" class="header-action" id="customize-detail-toggle" aria-pressed="false" title="Show or hide advanced controls">More options</button>
         <button type="button" class="header-action" id="open-full-settings" aria-label="Open full settings" title="Open Full Settings">Full Settings &#8599;</button>
         <button type="button" id="customize-close" aria-label="Close customize panel" title="Close customize panel">&#10005;</button>
       </span>
@@ -2774,16 +2792,16 @@
           </div>
         </div>
         <div class="customize-row">
-          <label class="customize-inline-label" for="accent-picker">
+          <label class="customize-inline-label adv-only" for="accent-picker">
             <input type="color" id="accent-picker" value="#ff4d5f" aria-label="Custom accent color">
             Accent
           </label>
-          <button type="button" class="action-btn" id="accent-reset">Reset</button>
-          <label class="customize-inline-label">
+          <button type="button" class="action-btn adv-only" id="accent-reset">Reset</button>
+          <label class="customize-inline-label adv-only">
             <input type="checkbox" id="glow-toggle" role="switch" aria-checked="true" checked>
             Glow
           </label>
-          <label class="customize-inline-label">
+          <label class="customize-inline-label adv-only">
             <input type="checkbox" id="density-toggle" role="switch" aria-checked="false">
             Compact
           </label>
@@ -2795,7 +2813,7 @@
             <input type="checkbox" id="bookmarks-bar-toggle" role="switch" aria-checked="false">
             Bookmarks bar
           </label>
-          <label class="customize-inline-label">
+          <label class="customize-inline-label adv-only">
             <input type="checkbox" id="sounds-toggle" role="switch" aria-checked="false">
             Sounds
           </label>
@@ -2807,8 +2825,8 @@
       <section class="customize-section" aria-label="RAM Saver">
         <div class="customize-section-top">
           <h3>RAM Saver</h3>
-          <p class="perf-summary" id="perf-summary">1 loaded &#183; 0 sleeping &#183; 1 total</p>
-          <p class="customize-hint">Suspended tabs use 0% CPU and resume instantly without reloading. Pinned &amp; audio tabs stay awake.</p>
+          <p class="perf-summary adv-only" id="perf-summary">1 loaded &#183; 0 sleeping &#183; 1 total</p>
+          <p class="customize-hint adv-only">Suspended tabs use 0% CPU and resume instantly without reloading. Pinned &amp; audio tabs stay awake.</p>
         </div>
         <div class="customize-row">
           <label class="customize-inline-label" for="sleep-select">Auto-sleep</label>
@@ -2823,22 +2841,22 @@
       </section>
       <section class="customize-section" aria-label="Pulse Shield">
         <div class="customize-section-top">
-          <h3>Pulse Shield (adblock-rust &#183; uBlock lists)</h3>
-          <p class="customize-hint" id="shield-summary">Shield: Active &#183; 0 blocked</p>
+          <h3>Pulse Shield</h3>
+          <p class="customize-hint adv-only" id="shield-summary">Shield: Active &#183; 0 blocked</p>
           <label class="customize-inline-label">
             <input type="checkbox" id="shield-toggle" role="switch" aria-checked="true" checked>
-            Enable network &amp; cosmetic blocking
+            Block ads &amp; trackers
           </label>
         </div>
-        <div class="customize-row">
+        <div class="customize-row adv-only">
           <button type="button" class="action-btn" id="shield-update">Update uBlock lists</button>
-          <span class="customize-hint">Auto-updates silently (uBlock + EasyList + Spanish + AdGuard)</span>
+          <span class="customize-hint">Auto-updates silently</span>
         </div>
       </section>
     </div>
 
     <div class="customize-pane" data-customize-pane="privacy" hidden>
-      <section class="customize-section" aria-label="Site permissions">
+      <section class="customize-section adv-only" aria-label="Site permissions">
         <div class="customize-section-top">
           <h3>Active Site Permissions</h3>
           <p class="customize-hint" id="site-perms-origin">Site permissions: local page</p>
@@ -2853,8 +2871,8 @@
       </section>
       <section class="customize-section" aria-label="Browser guards">
         <div class="customize-section-top">
-          <h3>Cookies, Privacy &amp; Guards</h3>
-          <div class="customize-row">
+          <h3>Privacy &amp; Cookies</h3>
+          <div class="customize-row adv-only">
             <label class="customize-inline-label" for="tracking-select">Tracking prevention</label>
             <select id="tracking-select" aria-label="Tracking prevention level">
               <option value="none">Off</option>
@@ -2863,7 +2881,7 @@
             </select>
           </div>
           <div class="perm-grid">
-            <label class="customize-inline-label">
+            <label class="customize-inline-label adv-only">
               <input type="checkbox" id="https-first-toggle" role="switch" aria-checked="true" checked>
               HTTPS-First
             </label>
@@ -2873,9 +2891,9 @@
             </label>
             <label class="customize-inline-label">
               <input type="checkbox" id="password-autosave-toggle" role="switch" aria-checked="true" checked>
-              Save passwords &amp; autofill (DPAPI encrypted)
+              Save passwords &amp; autofill
             </label>
-            <label class="customize-inline-label">
+            <label class="customize-inline-label adv-only">
               <input type="checkbox" id="new-tab-links-toggle" role="switch" aria-checked="false">
               New-tab links
             </label>
@@ -2887,7 +2905,7 @@
         </div>
         <div class="customize-row">
           <button type="button" class="action-btn" id="clear-site-data">Clear cookies &amp; site data</button>
-          <button type="button" class="action-btn" id="clear-autofill-data">Clear saved passwords &amp; autofill</button>
+          <button type="button" class="action-btn adv-only" id="clear-autofill-data">Clear saved passwords &amp; autofill</button>
           <button type="button" class="action-btn" id="open-private">Private Tab</button>
         </div>
       </section>
@@ -3025,6 +3043,7 @@
       const customizePanel = document.getElementById('customize-panel');
       const customizeClose = document.getElementById('customize-close');
       const openFullSettings = document.getElementById('open-full-settings');
+      const customizeDetailToggle = document.getElementById('customize-detail-toggle');
       const prefsError = document.getElementById('prefs-error');
       const presetGrid = document.getElementById('preset-grid');
       const accentPicker = document.getElementById('accent-picker');
@@ -3095,7 +3114,7 @@
       let activeDrawer = '';
       let currentDrawerWidth = 360;
       let omniboxResults = [];
-      let omniboxIndex = 0;
+      let omniboxIndex = -1;
       let currentPrefs = {
         glow: true,
         density: 'comfortable',
@@ -3226,11 +3245,17 @@
         if (tab) send('close', String(tab.id));
       };
 
+      const visibleTabsList = () => {
+        const ws = tabs.filter(t => (t && t.workspace ? t.workspace : 'general') === activeWorkspace);
+        return ws.length > 0 ? ws : tabs;
+      };
+
       const cycleTab = delta => {
-        if (tabs.length < 2) return;
-        const index = tabs.findIndex(tab => tab.active);
+        const list = visibleTabsList();
+        if (list.length < 2) return;
+        const index = list.findIndex(tab => tab.active);
         if (index === -1) return;
-        const next = tabs[(index + delta + tabs.length) % tabs.length];
+        const next = list[(index + delta + list.length) % list.length];
         send('select', String(next.id));
       };
 
@@ -3293,6 +3318,7 @@
         label.textContent = name;
         select.append(icon, label);
         select.addEventListener('click', () => {
+          window.dismissTransientPanels?.();
           if (!tab.active) {
             playUiSound('tab');
             send('select', id);
@@ -3311,6 +3337,8 @@
           if (tabMenuTitle) tabMenuTitle.textContent = name;
           if (tabMenuPin) tabMenuPin.textContent = pinned ? 'Unpin' : 'Pin';
           if (tabMenuMute) tabMenuMute.textContent = tab.muted ? 'Unmute' : 'Mute';
+          if (tabMenuSleep) tabMenuSleep.disabled = !!tab.active || sleeping || pinned;
+          if (tabMenuWorkspace) tabMenuWorkspace.value = tab.workspace || 'general';
           if (tabMenuCloseTab) {
             tabMenuCloseTab.disabled = pinned || tabs.length === 1;
           }
@@ -3424,11 +3452,16 @@
         const visibleTabs = tabs.filter(t => (t && t.workspace ? t.workspace : 'general') === activeWorkspace);
         if (visibleTabs.length > 0) {
           tabItems.replaceChildren(...visibleTabs.map(renderTab));
+          const activeEl = tabItems.querySelector?.('.tab.is-active');
+          activeEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         }
       };
       if (workspaceBar) {
         workspaceBar.querySelectorAll('[data-workspace]').forEach(btn => {
-          btn.addEventListener('click', () => send('workspace.select', btn.dataset.workspace));
+          btn.addEventListener('click', () => {
+            window.dismissTransientPanels?.();
+            send('workspace.select', btn.dataset.workspace);
+          });
         });
       }
 
@@ -3436,7 +3469,12 @@
         const next = typeof value === 'string' ? value : '';
         lastAddress = next;
         updateAddressBadge(next);
-        if (force) dirty = false;
+        if (force) {
+          dirty = false;
+          if (openPanel === 'omnibox' || openPanel === 'tab-menu' || openPanel === 'bookmark-save') {
+            setOpenPanel('');
+          }
+        }
         // A focused but untouched field must still follow navigation, otherwise
         // it would keep showing the previous origin. Only real edits win.
         if (!dirty) address.value = isStartUrl(next) ? '' : next;
@@ -3502,6 +3540,11 @@
       // open inside the right-side slide-in drawer WebView.
       let openPanel = '';
       const panelOpen = () => openPanel !== '';
+      const isTransientPanel = name =>
+        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'command';
+      window.dismissTransientPanels = () => {
+        if (isTransientPanel(openPanel)) setOpenPanel('');
+      };
       const isDrawerPanelName = which => which === 'history' || which === 'downloads' || which === 'bookmarks' || which === 'customize';
       const usesRightDrawer = which => !isDrawerSurface && (which === 'history' || which === 'downloads' || which === 'customize') && currentPrefs.layout !== 'sidebar';
       const panelModeFor = which => {
@@ -4832,8 +4875,28 @@
           pane.hidden = active === 'all' ? false : pane.dataset.customizePane !== active;
         });
       };
+      const setCustomizeDetail = mode => {
+        const next = mode === 'detailed' ? 'detailed' : 'simple';
+        if (customizePanel && customizePanel.dataset) {
+          customizePanel.dataset.detail = next;
+        }
+        if (customizeDetailToggle) {
+          const isDetailed = next === 'detailed';
+          customizeDetailToggle.setAttribute('aria-pressed', String(isDetailed));
+          customizeDetailToggle.textContent = isDetailed ? 'Simple view' : 'More options';
+        }
+      };
+      if (customizeDetailToggle) {
+        customizeDetailToggle.addEventListener('click', () => {
+          const cur = (customizePanel && customizePanel.dataset && customizePanel.dataset.detail) || 'simple';
+          setCustomizeDetail(cur === 'detailed' ? 'simple' : 'detailed');
+        });
+      }
       window.setCustomizeTab = setCustomizeTab;
       window.openCustomizeTab = name => {
+        if (name === 'privacy' || name === 'shield') {
+          setCustomizeDetail('detailed');
+        }
         setOpenPanel('customize');
         setCustomizeTab(name);
       };
@@ -4914,7 +4977,7 @@
           if (openPanel === 'omnibox') setOpenPanel('');
           return;
         }
-        if (omniboxIndex >= results.length) omniboxIndex = 0;
+        if (omniboxIndex >= results.length) omniboxIndex = results.length - 1;
         const nodes = results.map((item, idx) => {
           const li = document.createElement('li');
           li.setAttribute('role', 'presentation');
@@ -4923,8 +4986,12 @@
           btn.className = idx === omniboxIndex ? 'command-item is-selected' : 'command-item';
           btn.setAttribute('role', 'option');
           btn.setAttribute('aria-selected', String(idx === omniboxIndex));
+          btn.addEventListener('mousedown', event => {
+            event.preventDefault();
+          });
           btn.addEventListener('click', () => {
             dirty = false;
+            omniboxIndex = -1;
             setOpenPanel('');
             item.run();
           });
@@ -4956,8 +5023,45 @@
 
       address.addEventListener('input', () => {
         dirty = true;
-        omniboxIndex = 0;
+        omniboxIndex = -1;
         renderOmnibox(address.value);
+      });
+      address.addEventListener('blur', () => {
+        const insideOmnibox = !!(omniboxPanel && omniboxPanel.contains?.(document.activeElement));
+        if (!insideOmnibox) {
+          if (dirty) {
+            dirty = false;
+            address.value = isStartUrl(lastAddress) ? '' : lastAddress;
+          }
+          if (openPanel === 'omnibox') {
+            omniboxIndex = -1;
+            setOpenPanel('');
+          }
+        }
+      });
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('blur', () => {
+          if (isTransientPanel(openPanel)) {
+            omniboxIndex = -1;
+            setOpenPanel('');
+          }
+          if (dirty) {
+            dirty = false;
+            address.value = isStartUrl(lastAddress) ? '' : lastAddress;
+          }
+        });
+      }
+      document.addEventListener('mousedown', event => {
+        if (!openPanel || !isTransientPanel(openPanel)) return;
+        const target = event && event.target;
+        if (!target) return;
+        const activePanelEl = panelElements(openPanel).panel;
+        if (activePanelEl && activePanelEl.contains?.(target)) return;
+        if (openPanel === 'omnibox' && form && form.contains?.(target)) return;
+        if (openPanel === 'bookmark-save' && addressBookmark && addressBookmark.contains?.(target)) return;
+        if (openPanel === 'command' && commandTrigger && commandTrigger.contains?.(target)) return;
+        omniboxIndex = -1;
+        setOpenPanel('');
       });
       address.addEventListener('focus', () => { addressWasFocused = false; });
       address.addEventListener('mouseup', event => {
@@ -4986,13 +5090,13 @@
         if (openPanel === 'omnibox' && omniboxResults.length > 0) {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
-            omniboxIndex = (omniboxIndex + 1) % omniboxResults.length;
+            omniboxIndex = omniboxIndex < omniboxResults.length - 1 ? omniboxIndex + 1 : 0;
             renderOmnibox(address.value);
             return;
           }
           if (event.key === 'ArrowUp') {
             event.preventDefault();
-            omniboxIndex = (omniboxIndex - 1 + omniboxResults.length) % omniboxResults.length;
+            omniboxIndex = omniboxIndex > 0 ? omniboxIndex - 1 : omniboxResults.length - 1;
             renderOmnibox(address.value);
             return;
           }
@@ -5000,6 +5104,7 @@
             event.preventDefault();
             const chosen = omniboxResults[omniboxIndex];
             dirty = false;
+            omniboxIndex = -1;
             setOpenPanel('');
             chosen.run();
             return;
@@ -5016,7 +5121,10 @@
         address.select();
       });
 
-      newTab.addEventListener('click', () => send('add', ''));
+      newTab.addEventListener('click', () => {
+        window.dismissTransientPanels?.();
+        send('add', '');
+      });
 
       bookmarksButton.addEventListener('click', () => togglePanel('bookmarks'));
       bookmarksClose.addEventListener('click', () => { setOpenPanel(''); bookmarksButton.focus(); });
@@ -5024,7 +5132,10 @@
       bookmarkRemove.addEventListener('click', () => send('bookmark.remove', JSON.stringify({ url: lastAddress })));
 
       document.querySelectorAll('[data-action]').forEach(button => {
-        button.addEventListener('click', () => send(button.dataset.action, ''));
+        button.addEventListener('click', () => {
+          window.dismissTransientPanels?.();
+          send(button.dataset.action, '');
+        });
       });
 
       document.querySelectorAll('[data-win-action]').forEach(button => {
@@ -5133,8 +5244,9 @@
           }
           if (!event.shiftKey && key >= '1' && key <= '9') {
             event.preventDefault();
-            const targetIndex = key === '9' ? tabs.length - 1 : Number(key) - 1;
-            const target = tabs[targetIndex];
+            const list = visibleTabsList();
+            const targetIndex = key === '9' ? list.length - 1 : Number(key) - 1;
+            const target = list[targetIndex];
             if (target) send('select', String(target.id));
             return;
           }

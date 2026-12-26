@@ -442,6 +442,12 @@ impl App {
         let _ = chrome.evaluate_script(&format!("window.setStatus?.({json})"));
     }
 
+    pub(super) fn dismiss_transient_chrome_panels(&self) {
+        if let Some(chrome) = &self.chrome {
+            let _ = chrome.evaluate_script("window.dismissTransientPanels?.()");
+        }
+    }
+
     pub(super) fn focus_address(&self) {
         if let Some(chrome) = &self.chrome {
             // Creating a child webview can move native focus; make sure the

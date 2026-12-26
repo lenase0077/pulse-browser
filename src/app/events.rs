@@ -621,31 +621,47 @@ impl App {
             A::Forward => self.forward_active(),
             A::Home => self.navigate(HOME),
             A::CycleTab(delta) => {
-                let len = self.tabs.len() as isize;
-                if len >= 2 {
-                    let idx = self.tabs.active_index() as isize;
-                    let next_idx = (idx + delta).rem_euclid(len) as usize;
-                    if let Some(tab) = self.tabs.tab_at(next_idx) {
-                        let id = tab.id();
-                        if self.select_tab(id).is_ok() {
-                            self.save_session();
-                            self.focus_active_page();
-                        }
-                    }
+                let mut ws_tabs: Vec<TabId> = self
+                    .tabs
+                    .iter()
+                    .map(|t| t.id())
+                    .filter(|id| self.tab_workspace(*id) == self.active_workspace)
+                    .collect();
+                if ws_tabs.is_empty() {
+                    ws_tabs = self.tabs.iter().map(|t| t.id()).collect();
                 }
-            }
-            A::SelectTabIndex(idx) => {
-                let target_idx = if idx == 8 {
-                    self.tabs.len().saturating_sub(1)
-                } else {
-                    idx
-                };
-                if let Some(tab) = self.tabs.tab_at(target_idx) {
-                    let id = tab.id();
+                let len = ws_tabs.len() as isize;
+                if len >= 2 {
+                    let active = self.tabs.active_id();
+                    let idx = ws_tabs.iter().position(|id| *id == active).unwrap_or(0) as isize;
+                    let next_idx = (idx + delta).rem_euclid(len) as usize;
+                    let id = ws_tabs[next_idx];
                     if self.select_tab(id).is_ok() {
                         self.save_session();
                         self.focus_active_page();
                     }
+                }
+            }
+            A::SelectTabIndex(idx) => {
+                let mut ws_tabs: Vec<TabId> = self
+                    .tabs
+                    .iter()
+                    .map(|t| t.id())
+                    .filter(|id| self.tab_workspace(*id) == self.active_workspace)
+                    .collect();
+                if ws_tabs.is_empty() {
+                    ws_tabs = self.tabs.iter().map(|t| t.id()).collect();
+                }
+                let target_idx = if idx == 8 {
+                    ws_tabs.len().saturating_sub(1)
+                } else {
+                    idx
+                };
+                if let Some(&id) = ws_tabs.get(target_idx)
+                    && self.select_tab(id).is_ok()
+                {
+                    self.save_session();
+                    self.focus_active_page();
                 }
             }
             A::ZoomIn => self.handle_command(r#"{"action":"zoom.in","value":""}"#),

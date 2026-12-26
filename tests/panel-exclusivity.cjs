@@ -655,8 +655,37 @@ all['address'].value = 'meet';
 all['address'].dispatch('input');
 assert.strictEqual(all['omnibox-panel'].hidden, false, 'typing in address bar opens omnibox suggestions');
 assert.ok(all['omnibox-list'].children.length >= 1, 'omnibox renders matching suggestion');
+const enterEv = all['address'].dispatch('keydown', { key: 'Enter' });
+assert.strictEqual(enterEv.defaultPrevented, false, 'Enter without ArrowDown must not hijack form submit');
 all['address'].dispatch('keydown', { key: 'Escape' });
 assert.strictEqual(all['omnibox-panel'].hidden, true, 'Escape closes omnibox');
+
+// Switching tab / forced setAddress closes open omnibox and collapses native panel.
+all['address'].value = 'meet';
+all['address'].dispatch('input');
+assert.strictEqual(all['omnibox-panel'].hidden, false, 'omnibox opens before setAddress');
+window.setAddress('https://example.com/', true);
+assert.strictEqual(all['omnibox-panel'].hidden, true, 'forced setAddress closes omnibox');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'closed' }, 'forced setAddress collapses native panel');
+
+// Blurring address closes omnibox, collapses native panel, and clears dirty state.
+all['address'].value = 'meet';
+all['address'].dispatch('input');
+assert.strictEqual(all['omnibox-panel'].hidden, false, 'omnibox opens before blur');
+document.activeElement = document.body;
+all['address'].dispatch('blur');
+assert.strictEqual(all['omnibox-panel'].hidden, true, 'blur closes omnibox');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'closed' }, 'blur collapses native panel');
+window.setAddress('https://next.example/', false);
+assert.strictEqual(all['address'].value, 'https://next.example/', 'blur clears dirty flag so navigation updates address');
+
+// dismissTransientPanels closes open omnibox and tab-menu cleanly.
+all['address'].value = 'meet';
+all['address'].dispatch('input');
+assert.strictEqual(all['omnibox-panel'].hidden, false, 'omnibox opens before dismissTransientPanels');
+window.dismissTransientPanels();
+assert.strictEqual(all['omnibox-panel'].hidden, true, 'dismissTransientPanels closes omnibox');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'closed' }, 'dismissTransientPanels collapses native panel');
 
 // Drawer surface (/drawer) verification in an isolated VM context.
 {

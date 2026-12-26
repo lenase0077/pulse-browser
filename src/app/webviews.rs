@@ -697,6 +697,7 @@ impl App {
         if self.panel_mode != PanelMode::Closed {
             self.set_panel_mode(PanelMode::Closed);
         }
+        self.dismiss_transient_chrome_panels();
         self.settings_open = true;
         if let Some(sec) = section {
             if self.settings_ready {

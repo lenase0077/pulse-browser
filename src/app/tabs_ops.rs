@@ -185,6 +185,7 @@ impl App {
         self.last_active.insert(id, now);
         self.pages.insert(id, page);
         self.settings_open = false;
+        self.dismiss_transient_chrome_panels();
         self.sync_visibility();
         self.push_ui(true);
         Ok(())
@@ -231,6 +232,7 @@ impl App {
         self.active_workspace = target_ws;
         self.workspace_last_tab.insert(target_ws, id);
         self.settings_open = false;
+        self.dismiss_transient_chrome_panels();
         self.sync_visibility();
         self.push_ui(true);
         Ok(())
@@ -250,6 +252,7 @@ impl App {
         if self.settings_open {
             self.settings_open = false;
         }
+        self.dismiss_transient_chrome_panels();
         if self.active_workspace == next {
             self.relayout();
             self.sync_visibility();
