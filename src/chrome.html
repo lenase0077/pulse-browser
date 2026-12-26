@@ -2708,9 +2708,6 @@
       overflow: hidden;
       background: var(--pulse-steel-1);
     }
-    body[data-surface="drawer"] .sidebar-titlebar,
-    body[data-surface="drawer"] .tabstrip,
-    body[data-surface="drawer"] .toolbar,
     #permission-prompt-panel .bookmark-save-bar {
       justify-content: flex-start;
       padding: 0 14px;
@@ -2731,7 +2728,11 @@
     #permission-prompt-panel #perm-prompt-close {
       flex: 0 0 auto;
     }
+    body[data-surface="drawer"] .sidebar-titlebar,
+    body[data-surface="drawer"] .tabstrip,
+    body[data-surface="drawer"] .toolbar,
     body[data-surface="drawer"] #bookmarks-panel,
+    body[data-surface="drawer"] #bookmark-menu-panel,
     body[data-surface="drawer"] #bookmark-save-panel,
     body[data-surface="drawer"] #shortcut-add-panel,
     body[data-surface="drawer"] #permission-prompt-panel,
