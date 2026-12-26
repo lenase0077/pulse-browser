@@ -1,0 +1,927 @@
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, RwLock};
+
+use pulse_browser::preferences::LayoutMode;
+use pulse_browser::site_permissions::{SitePermission, normalize_origin};
+use pulse_browser::tabs::TabId;
+use winit::window::{Fullscreen, Window};
+#[cfg(windows)]
+use wry::WebViewBuilderExtWindows;
+use wry::{
+    NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebView,
+    WebViewBuilder,
+    dpi::{LogicalPosition, LogicalSize},
+    http::{
+        Response,
+        header::{CONTENT_TYPE, HeaderName},
+    },
+};
+
+#[cfg(windows)]
+use crate::accelerators;
+#[cfg(windows)]
+use crate::audio_webview;
+#[cfg(windows)]
+use crate::context_menu_webview;
+#[cfg(debug_assertions)]
+use crate::dev_ui;
+#[cfg(windows)]
+use crate::favicon_webview;
+#[cfg(windows)]
+use crate::fullscreen_webview;
+#[cfg(windows)]
+use crate::navigation;
+#[cfg(windows)]
+use crate::privacy_webview;
+#[cfg(windows)]
+use crate::shield_webview;
+use crate::start_page;
+
+use super::App;
+use super::layout::{chrome_bounds, drawer_bounds, effective_drawer_width, page_bounds};
+use super::security::{
+    classify_new_window_request, is_allowed_page_url, is_chrome_origin, is_chrome_url, is_page_url,
+    poll_new_window_gesture, resolve_downloads_dir, sanitize_download_filename,
+    unique_download_path,
+};
+use super::types::{
+    BrowserEvent, CHROME_DRAWER_URL, CHROME_SETTINGS_URL, CHROME_URL, DrawerPanel, MAX_IPC_BYTES,
+    PanelMode, START_PAGE_URL,
+};
+
+fn load_chrome_html(#[cfg(debug_assertions)] dev_ui: &Option<dev_ui::DevUiPaths>) -> Vec<u8> {
+    #[cfg(debug_assertions)]
+    if let Some(paths) = dev_ui {
+        return dev_ui::read_asset_bytes(&paths.chrome, include_bytes!("../chrome.html"));
+    }
+    include_bytes!("../chrome.html").to_vec()
+}
+
+impl App {
+    pub(super) fn create_chrome(
+        &mut self,
+        window: &Window,
+    ) -> Result<WebView, Box<dyn std::error::Error>> {
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let proxy = self.proxy.clone();
+        #[cfg(debug_assertions)]
+        let dev_ui = self.dev_ui.clone();
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let chrome_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("pulse".into(), move |_id, _request| {
+                let body = load_chrome_html(
+                    #[cfg(debug_assertions)]
+                    &dev_ui,
+                );
+                Response::builder()
+                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(HeaderName::from_static("cache-control"), "no-store")
+                    .body(body.into())
+                    .expect("static response is valid")
+            })
+            .with_url(CHROME_URL)
+            .with_bounds(chrome_bounds(
+                size.width,
+                size.height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+            ))
+            .with_download_started_handler(|_url, _path| false)
+            .with_permission_handler(|_kind| PermissionResponse::Deny)
+            .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+            .with_ipc_handler(move |request| {
+                // Defense in depth: the chrome webview is the only webview
+                // with an IPC handler, and it still verifies that the
+                // message came from the trusted origin and is small.
+                if !is_chrome_origin(&request.uri().to_string()) {
+                    return;
+                }
+                if request.body().len() > MAX_IPC_BYTES {
+                    return;
+                }
+                let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+            })
+            .with_navigation_handler(|url| is_chrome_url(&url));
+        // The chrome document owns the browser shortcuts. WebView2 must not
+        // swallow Ctrl+R/F5/Ctrl+L before the page can turn them into IPC.
+        #[cfg(windows)]
+        let chrome_builder = chrome_builder.with_browser_accelerator_keys(false);
+        Ok(chrome_builder.build_as_child(window)?)
+    }
+
+    /// Builds a page webview bound to `id`. It has no IPC handler: remote
+    /// pages can never reach native commands. Navigation is restricted to
+    /// `http`/`https` before the request is allowed.
+    pub(super) fn create_page(
+        &mut self,
+        id: TabId,
+        url: &str,
+        visible: bool,
+    ) -> Result<WebView, String> {
+        let window = self
+            .window
+            .as_ref()
+            .ok_or("window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let proxy = self.proxy.clone();
+        let navigation_proxy = proxy.clone();
+        let safety_proxy = proxy.clone();
+        let title_proxy = proxy.clone();
+        let load_proxy = proxy.clone();
+        let new_win_proxy = proxy.clone();
+        let dl_start_proxy = proxy.clone();
+        let dl_done_proxy = proxy.clone();
+        let perm_proxy = proxy.clone();
+        #[cfg(windows)]
+        let shield_proxy = proxy.clone();
+        #[cfg(windows)]
+        let accel_proxy = proxy.clone();
+        #[cfg(windows)]
+        let audio_proxy = proxy.clone();
+        #[cfg(windows)]
+        let favicon_proxy = proxy.clone();
+        #[cfg(windows)]
+        let fullscreen_proxy = proxy.clone();
+        #[cfg(windows)]
+        let context_menu_proxy = proxy.clone();
+        let allow_new_tab_links = Arc::clone(&self.allow_new_tab_links_flag);
+        let shield_enabled_for_popup = Arc::clone(&self.shield_enabled_flag);
+        let shield_engine_for_popup = Arc::clone(&self.shield_engine);
+        let shield_popup_proxy = proxy.clone();
+        let allow_downloads = Arc::clone(&self.allow_downloads_flag);
+        let downloads_fallback = self.downloads_fallback_dir.clone();
+        let next_dl_id = Arc::clone(&self.next_download_id);
+        let last_dl_id: Arc<std::sync::Mutex<Option<u64>>> = Arc::new(std::sync::Mutex::new(None));
+        let last_dl_id_done = Arc::clone(&last_dl_id);
+        let is_private = self.private_tabs.contains(&id);
+        let tab_url_cell = Arc::new(RwLock::new(url.to_string()));
+        let tab_url_for_perm = Arc::clone(&tab_url_cell);
+        let tab_url_for_nav = Arc::clone(&tab_url_cell);
+        let tab_url_for_popup = Arc::clone(&tab_url_cell);
+        let site_perms_for_handler = Arc::clone(&self.site_permissions);
+        // Build on a blank page: never start remote navigation before both
+        // WebView2 observers are installed.
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let drawer_w =
+            effective_drawer_width(size.width, layout, self.drawer_panel, self.drawer_width);
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_incognito(is_private)
+            .with_devtools(true)
+            .with_url("about:blank")
+            .with_bounds(page_bounds(
+                size.width,
+                size.height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+                drawer_w,
+            ))
+            .with_visible(visible)
+            // Downloads stay fail-closed (false) unless user opts in via Customize.
+            .with_download_started_handler(move |url, suggested_path| {
+                if !allow_downloads.load(Ordering::Relaxed) || !is_page_url(&url) {
+                    let _ = dl_start_proxy.send_event(BrowserEvent::DownloadBlocked);
+                    return false;
+                }
+                let dir = resolve_downloads_dir(&downloads_fallback);
+                let _ = std::fs::create_dir_all(&dir);
+                let filename = sanitize_download_filename(suggested_path);
+                let target = unique_download_path(&dir, &filename);
+                let final_name = target
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&filename)
+                    .to_string();
+                let final_path = target.to_string_lossy().to_string();
+                let dl_id = next_dl_id.fetch_add(1, Ordering::Relaxed);
+                if let Ok(mut slot) = last_dl_id.lock() {
+                    *slot = Some(dl_id);
+                }
+                *suggested_path = target;
+                let _ = dl_start_proxy.send_event(BrowserEvent::DownloadStarted {
+                    id: dl_id,
+                    filename: final_name,
+                    path: final_path,
+                });
+                true
+            })
+            .with_download_completed_handler(move |_url, path, success| {
+                let id = last_dl_id_done.lock().ok().and_then(|mut s| s.take());
+                let filename = path
+                    .as_deref()
+                    .map(sanitize_download_filename)
+                    .unwrap_or_else(|| "file".to_string());
+                let _ = dl_done_proxy.send_event(BrowserEvent::DownloadFinished {
+                    id,
+                    filename,
+                    success,
+                });
+            })
+            .with_permission_handler(move |kind| {
+                let perm = match kind {
+                    PermissionKind::Microphone => SitePermission::Microphone,
+                    PermissionKind::Camera => SitePermission::Camera,
+                    PermissionKind::Geolocation => SitePermission::Geolocation,
+                    PermissionKind::Notifications => SitePermission::Notifications,
+                    _ => return PermissionResponse::Deny,
+                };
+                let current_url = tab_url_for_perm
+                    .read()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let Some(origin) = normalize_origin(&current_url) else {
+                    return PermissionResponse::Deny;
+                };
+                let allowed = site_perms_for_handler
+                    .read()
+                    .is_ok_and(|sp| sp.is_allowed(&origin, perm));
+                if allowed {
+                    PermissionResponse::Allow
+                } else {
+                    let _ = perm_proxy.send_event(BrowserEvent::PermissionDenied {
+                        tab: id,
+                        origin,
+                        kind: perm,
+                    });
+                    PermissionResponse::Deny
+                }
+            })
+            // Popups never open unmanaged windows. Explicit user gestures
+            // (middle-click, Ctrl+Click) and opt-in non-ad new-tab links open
+            // safe URLs in Pulse tabs; scripted/ad popups stay blocked.
+            .with_new_window_req_handler(move |url, _features| {
+                #[cfg(windows)]
+                let (ctrl, shift, mbtn, lbtn) = poll_new_window_gesture();
+                #[cfg(not(windows))]
+                let (ctrl, shift, mbtn, lbtn) = (false, false, false, false);
+                let is_explicit_gesture = ctrl || (mbtn && !lbtn);
+                let decision = classify_new_window_request(
+                    allow_new_tab_links.load(Ordering::Relaxed),
+                    ctrl,
+                    shift,
+                    mbtn,
+                    lbtn,
+                );
+                if let Some(background) = decision
+                    && is_allowed_page_url(&url)
+                {
+                    let source_url = tab_url_for_popup
+                        .read()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    let blocked_as_ad_popup = !is_explicit_gesture
+                        && shield_enabled_for_popup.load(Ordering::Relaxed)
+                        && shield_engine_for_popup
+                            .read()
+                            .is_ok_and(|e| e.check_network(&url, &source_url, "popup"));
+                    if blocked_as_ad_popup {
+                        #[cfg(windows)]
+                        let _ =
+                            shield_popup_proxy.send_event(BrowserEvent::ShieldBlocked { tab: id });
+                        let _ = new_win_proxy.send_event(BrowserEvent::PopupBlocked);
+                    } else {
+                        let _ = new_win_proxy
+                            .send_event(BrowserEvent::NewTabRequested { url, background });
+                    }
+                } else {
+                    let _ = new_win_proxy.send_event(BrowserEvent::PopupBlocked);
+                }
+                NewWindowResponse::Deny
+            })
+            .with_document_title_changed_handler(move |title| {
+                let _ = title_proxy.send_event(BrowserEvent::TitleChanged { tab: id, title });
+            })
+            .with_on_page_load_handler(move |event, _url| {
+                let loading = matches!(event, PageLoadEvent::Started);
+                let _ = load_proxy.send_event(BrowserEvent::PageLoadChanged { tab: id, loading });
+            })
+            .with_navigation_handler(move |url| {
+                // `about:blank` is only for the initial blank document. The
+                // exact start page is an explicit exception to the reserved
+                // `pulse-home` namespace; all lookalikes are rejected.
+                let page_url = is_allowed_page_url(&url);
+                if !page_url && url != "about:blank" {
+                    return false;
+                }
+                if page_url {
+                    if let Ok(mut guard) = tab_url_for_nav.write() {
+                        *guard = url.clone();
+                    }
+                    let _ = proxy.send_event(BrowserEvent::Navigated { tab: id, url });
+                }
+                true
+            });
+        // `use_https` selects the custom-protocol filter prefix; it is not a
+        // WebView2 environment option, so the shared WebContext stays valid.
+        #[cfg(windows)]
+        let builder = builder.with_https_scheme(true);
+        let prefs = Arc::clone(&self.preferences);
+        let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
+        let host_favicons = Arc::clone(&self.host_favicons);
+        let wallpaper_bytes = Arc::clone(&self.wallpaper_bytes);
+        let shield_engine_for_home = Arc::clone(&self.shield_engine);
+        let shield_total_for_home = Arc::clone(&self.shield_total_blocked_shared);
+        let telemetry_for_home = Arc::clone(&self.tabs_telemetry);
+        #[cfg(debug_assertions)]
+        let dev_ui = self.dev_ui.clone();
+        let page = builder
+            .with_custom_protocol("pulse-home".into(), move |_id, request| {
+                let uri_str = request.uri().to_string();
+                let method = request.method().as_str();
+                let body = request.body().as_slice();
+                if start_page::is_exact_wallpaper_request(method, &uri_str, body) {
+                    let wp = wallpaper_bytes.read().ok().and_then(|g| g.clone());
+                    return start_page::build_wallpaper_response(
+                        wp.as_deref(),
+                        method,
+                        &uri_str,
+                        body,
+                    );
+                }
+                let (theme_css, wallpaper_preset, show_clock, show_stats, show_note, note_text) =
+                    prefs
+                        .read()
+                        .map(|p| {
+                            (
+                                p.start_page_css(),
+                                p.wallpaper_preset.id(),
+                                p.widget_clock,
+                                p.widget_stats,
+                                p.widget_note,
+                                p.widget_note_text.clone(),
+                            )
+                        })
+                        .unwrap_or_default();
+                let has_custom_wallpaper = wallpaper_bytes.read().is_ok_and(|g| g.is_some());
+                let (loaded_tabs, sleeping_tabs) =
+                    telemetry_for_home.read().map(|t| *t).unwrap_or((1, 0));
+                let shield_rules = shield_engine_for_home
+                    .read()
+                    .map(|e| e.rule_count())
+                    .unwrap_or(0);
+                let widgets = start_page::StartPageWidgets {
+                    show_clock,
+                    show_stats,
+                    show_note,
+                    note_text,
+                    blocked_total: shield_total_for_home.load(Ordering::Relaxed),
+                    shield_rules,
+                    loaded_tabs,
+                    sleeping_tabs,
+                    wallpaper_preset,
+                    has_custom_wallpaper,
+                };
+                let dial_html = match (speed_dial.read(), host_favicons.read()) {
+                    (Ok(list), Ok(icons)) => start_page::render_speed_dial_html(&list, &icons),
+                    _ => String::new(),
+                };
+                #[cfg(debug_assertions)]
+                if let Some(ref paths) = dev_ui {
+                    let bytes =
+                        dev_ui::read_asset_bytes(&paths.start, include_bytes!("../start.html"));
+                    return start_page::build_start_page_response_with_widgets(
+                        &bytes, &theme_css, &dial_html, &widgets, method, &uri_str, body,
+                    );
+                }
+                start_page::build_start_page_response_with_widgets(
+                    include_bytes!("../start.html"),
+                    &theme_css,
+                    &dial_html,
+                    &widgets,
+                    method,
+                    &uri_str,
+                    body,
+                )
+            })
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+
+        // `navigation` checks permission-gated startup separately. Install
+        // BEFORE `load_url`. `IsSuccess`+`NavigationStarting`, not `Navigated`.
+        // `navigation::` emits no `Source`. History checks again in `user_event`.
+        #[cfg(windows)]
+        let subscription = match navigation::attach_with_generation_and_safety_handler(
+            &page,
+            id,
+            Arc::clone(&self.history_generation),
+            {
+                let proxy = navigation_proxy;
+                move |event| {
+                    let _ = proxy.send_event(BrowserEvent::NavigationCompleted(event));
+                }
+            },
+            move |event| {
+                let _ = safety_proxy.send_event(BrowserEvent::NavigationSafetyDisabled(event));
+            },
+        ) {
+            Ok(subscription) => subscription,
+            Err(error) => return Err(format!("Could not attach navigation observers: {error}")),
+        };
+
+        #[cfg(windows)]
+        let shield_sub = match shield_webview::attach(
+            &page,
+            Arc::clone(&self.shield_engine),
+            Arc::clone(&self.shield_enabled_flag),
+            Arc::clone(&tab_url_cell),
+            move || {
+                let _ = shield_proxy.send_event(BrowserEvent::ShieldBlocked { tab: id });
+            },
+        ) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach Pulse Shield: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let accel_sub = match accelerators::attach(&page, move |action| {
+            let _ = accel_proxy.send_event(BrowserEvent::Accelerator(action));
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach global accelerators: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let audio_sub = match audio_webview::attach(&page, move |playing| {
+            let _ = audio_proxy.send_event(BrowserEvent::AudioPlayingChanged { tab: id, playing });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach audio state observer: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        {
+            let autosave_enabled = !is_private && self.current_password_autosave();
+            if let Err(error) = privacy_webview::apply_autofill_settings(&page, autosave_enabled) {
+                eprintln!("Could not apply autofill settings: {error}");
+            }
+        }
+
+        #[cfg(windows)]
+        let favicon_sub = match favicon_webview::attach(&page, move |data_uri| {
+            let _ = favicon_proxy.send_event(BrowserEvent::FaviconChanged { tab: id, data_uri });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach favicon observer: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let fullscreen_sub = match fullscreen_webview::attach(&page, move |fullscreen| {
+            let _ = fullscreen_proxy.send_event(BrowserEvent::FullscreenChanged {
+                tab: id,
+                fullscreen,
+            });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach fullscreen observer: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let context_menu_sub = match context_menu_webview::attach(&page, move |url, background| {
+            if is_allowed_page_url(&url) {
+                let _ = context_menu_proxy
+                    .send_event(BrowserEvent::NewTabRequested { url, background });
+            }
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach link context menu: {error}");
+                None
+            }
+        };
+
+        if let Err(error) = page.load_url(url) {
+            // Unregister before dropping `page`; no partial subscription/tab.
+            #[cfg(windows)]
+            drop(context_menu_sub);
+            #[cfg(windows)]
+            drop(fullscreen_sub);
+            #[cfg(windows)]
+            drop(favicon_sub);
+            #[cfg(windows)]
+            drop(audio_sub);
+            #[cfg(windows)]
+            drop(accel_sub);
+            #[cfg(windows)]
+            drop(shield_sub);
+            #[cfg(windows)]
+            drop(subscription);
+            return Err(format!("Could not load initial URL: {error}"));
+        }
+
+        if let Some(&zoom) = self.tab_zooms.get(&id)
+            && (zoom - 1.0).abs() > f64::EPSILON
+        {
+            let _ = page.zoom(zoom);
+        }
+        #[cfg(windows)]
+        if self.muted_tabs.contains(&id) {
+            let _ = audio_webview::set_muted(&page, true);
+        }
+
+        self.tab_current_urls.insert(id, tab_url_cell);
+        #[cfg(windows)]
+        if let Some(sub) = context_menu_sub {
+            self.context_menu_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = fullscreen_sub {
+            self.fullscreen_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = favicon_sub {
+            self.favicon_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = audio_sub {
+            self.audio_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = accel_sub {
+            self.accelerator_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = shield_sub {
+            self.shield_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        self.navigation_subscriptions.insert(id, subscription);
+        Ok(page)
+    }
+
+    /// Shows exactly the active tab and hides the rest.
+    pub(super) fn sync_visibility(&self) {
+        let active = self.tabs.active_id();
+        let show_settings = self.settings_open && !self.is_fullscreen;
+        for (id, page) in &self.pages {
+            let _ = page.set_visible(!show_settings && *id == active);
+        }
+        if let Some(settings) = &self.settings_webview {
+            let _ = settings.set_visible(show_settings);
+        }
+    }
+
+    pub(super) fn current_layout(&self) -> LayoutMode {
+        self.preferences
+            .read()
+            .map(|p| p.layout)
+            .unwrap_or(LayoutMode::Top)
+    }
+
+    pub(super) fn current_show_bookmarks_bar(&self) -> bool {
+        self.preferences.read().is_ok_and(|p| p.show_bookmarks_bar)
+    }
+
+    pub(super) fn current_password_autosave(&self) -> bool {
+        self.preferences
+            .read()
+            .map(|p| p.password_autosave)
+            .unwrap_or(true)
+    }
+
+    pub(super) fn set_fullscreen(&mut self, fullscreen: bool) {
+        if self.is_fullscreen == fullscreen {
+            return;
+        }
+        self.is_fullscreen = fullscreen;
+        if let Some(window) = &self.window {
+            window.set_fullscreen(if fullscreen {
+                Some(Fullscreen::Borderless(None))
+            } else {
+                None
+            });
+        }
+        self.relayout();
+    }
+
+    pub(super) fn ensure_settings_webview(&mut self) -> Result<(), String> {
+        if self.settings_webview.is_some() {
+            return Ok(());
+        }
+        let window = self
+            .window
+            .as_ref()
+            .ok_or_else(|| "window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let proxy = self.proxy.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("pulse".into(), move |_id, _request| {
+                let body = include_bytes!("../settings.html").to_vec();
+                Response::builder()
+                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(HeaderName::from_static("cache-control"), "no-store")
+                    .body(body.into())
+                    .expect("static response is valid")
+            })
+            .with_url(CHROME_SETTINGS_URL)
+            .with_bounds(page_bounds(
+                size.width,
+                size.height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+                0,
+            ))
+            .with_visible(false)
+            .with_download_started_handler(|_url, _path| false)
+            .with_permission_handler(|_kind| PermissionResponse::Deny)
+            .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+            .with_ipc_handler(move |request| {
+                if !is_chrome_origin(&request.uri().to_string()) {
+                    return;
+                }
+                if request.body().len() > MAX_IPC_BYTES {
+                    return;
+                }
+                let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+            })
+            .with_navigation_handler(|url| is_chrome_url(&url));
+        #[cfg(windows)]
+        let builder = builder.with_browser_accelerator_keys(false);
+        let settings = builder
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+        self.settings_webview = Some(settings);
+        Ok(())
+    }
+
+    pub(super) fn push_settings_state(&mut self) {
+        if !self.settings_ready {
+            return;
+        }
+        self.push_preferences();
+        self.push_performance();
+        self.push_history();
+        self.push_shield();
+        self.push_site_permissions();
+        if let Some(section) = self.pending_settings_section.take()
+            && let Some(settings) = &self.settings_webview
+            && let Ok(section_json) = serde_json::to_string(section)
+        {
+            let _ =
+                settings.evaluate_script(&format!("window.setSettingsSection?.({section_json})"));
+        }
+    }
+
+    pub(super) fn open_settings(&mut self, section: Option<&'static str>) {
+        if let Err(error) = self.ensure_settings_webview() {
+            eprintln!("Could not open settings: {error}");
+            self.set_status("Settings could not be opened");
+            return;
+        }
+        if self.drawer_panel != DrawerPanel::None {
+            self.drawer_panel = DrawerPanel::None;
+            if let Some(chrome) = &self.chrome {
+                let _ = chrome.evaluate_script("window.syncDrawerState?.(\"\")");
+            }
+        }
+        if self.panel_mode != PanelMode::Closed {
+            self.set_panel_mode(PanelMode::Closed);
+        }
+        self.settings_open = true;
+        if let Some(sec) = section {
+            if self.settings_ready {
+                self.pending_settings_section = None;
+                if let Some(settings) = &self.settings_webview
+                    && let Ok(section_json) = serde_json::to_string(sec)
+                {
+                    let _ = settings
+                        .evaluate_script(&format!("window.setSettingsSection?.({section_json})"));
+                }
+            } else {
+                self.pending_settings_section = Some(sec);
+            }
+        }
+        self.relayout();
+        self.sync_visibility();
+        if self.settings_ready {
+            self.push_settings_state();
+        }
+        if let Some(settings) = &self.settings_webview {
+            let _ = settings.focus();
+        }
+    }
+
+    pub(super) fn close_settings(&mut self) {
+        if !self.settings_open {
+            return;
+        }
+        self.settings_open = false;
+        self.relayout();
+        self.sync_visibility();
+        self.focus_active_page();
+    }
+
+    pub(super) fn ensure_drawer(&mut self) -> Result<(), String> {
+        if self.drawer.is_some() {
+            return Ok(());
+        }
+        let window = self
+            .window
+            .as_ref()
+            .ok_or_else(|| "window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let dw = effective_drawer_width(
+            size.width,
+            layout,
+            if self.drawer_panel == DrawerPanel::None {
+                DrawerPanel::History
+            } else {
+                self.drawer_panel
+            },
+            self.drawer_width,
+        );
+        let proxy = self.proxy.clone();
+        #[cfg(debug_assertions)]
+        let dev_ui = self.dev_ui.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("pulse".into(), move |_id, _request| {
+                #[cfg(debug_assertions)]
+                let body = if let Some(ref paths) = dev_ui {
+                    dev_ui::read_asset_bytes(&paths.chrome, include_bytes!("../chrome.html"))
+                } else {
+                    include_bytes!("../chrome.html").to_vec()
+                };
+                #[cfg(not(debug_assertions))]
+                let body = include_bytes!("../chrome.html").to_vec();
+                Response::builder()
+                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(HeaderName::from_static("cache-control"), "no-store")
+                    .body(body.into())
+                    .expect("static response is valid")
+            })
+            .with_url(CHROME_DRAWER_URL)
+            .with_bounds(drawer_bounds(
+                size.width,
+                size.height,
+                show_bookmarks_bar,
+                self.panel_mode,
+                dw,
+            ))
+            .with_visible(false)
+            .with_download_started_handler(|_url, _path| false)
+            .with_permission_handler(|_kind| PermissionResponse::Deny)
+            .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+            .with_ipc_handler(move |request| {
+                if !is_chrome_origin(&request.uri().to_string()) {
+                    return;
+                }
+                if request.body().len() > MAX_IPC_BYTES {
+                    return;
+                }
+                let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+            })
+            .with_navigation_handler(|url| is_chrome_url(&url));
+        #[cfg(windows)]
+        let builder = builder.with_browser_accelerator_keys(false);
+        let drawer = builder
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+        self.drawer = Some(drawer);
+        Ok(())
+    }
+
+    pub(super) fn push_drawer_state(&mut self) {
+        if !self.drawer_ready {
+            return;
+        }
+        self.push_preferences();
+        self.push_performance();
+        self.push_history();
+        self.push_downloads();
+        self.push_bookmarks();
+        self.push_shield();
+        self.push_site_permissions();
+        let pending_tab = self.pending_customize_tab.take();
+        if let Some(drawer) = &self.drawer {
+            let Ok(id_json) = serde_json::to_string(self.drawer_panel.id()) else {
+                return;
+            };
+            let mut script = format!("window.setDrawerPanel?.({id_json}, {})", self.drawer_width);
+            if let Some(tab) = pending_tab
+                && let Ok(tab_json) = serde_json::to_string(tab)
+            {
+                script.push_str(&format!("; window.setCustomizeTab?.({tab_json})"));
+            }
+            let _ = drawer.evaluate_script(&script);
+            if self.drawer_panel != DrawerPanel::None {
+                let _ = drawer.focus();
+            }
+        }
+    }
+
+    /// Recomputes native bounds for the chrome webview, optional right drawer,
+    /// and *every* page webview (active or hidden) so none is clipped or
+    /// overlaps when the panel/drawer/layout/fullscreen changes or resizes.
+    pub(super) fn relayout(&self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let (width, height) = (size.width, size.height);
+        if self.is_fullscreen {
+            if let Some(chrome) = &self.chrome {
+                let _ = chrome.set_visible(false);
+            }
+            if let Some(drawer) = &self.drawer {
+                let _ = drawer.set_visible(false);
+            }
+            if let Some(settings) = &self.settings_webview {
+                let _ = settings.set_visible(false);
+            }
+            let full = Rect {
+                position: LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(width.max(1), height.max(1)).into(),
+            };
+            for page_view in self.pages.values() {
+                let _ = page_view.set_bounds(full);
+            }
+            return;
+        }
+        let layout = self.current_layout();
+        let show_bookmarks_bar = self.current_show_bookmarks_bar();
+        let dw = effective_drawer_width(width, layout, self.drawer_panel, self.drawer_width);
+        if let Some(chrome) = &self.chrome {
+            let _ = chrome.set_visible(true);
+            let _ = chrome.set_bounds(chrome_bounds(
+                width,
+                height,
+                layout,
+                show_bookmarks_bar,
+                self.panel_mode,
+            ));
+        }
+        let page = page_bounds(
+            width,
+            height,
+            layout,
+            show_bookmarks_bar,
+            self.panel_mode,
+            dw,
+        );
+        for page_view in self.pages.values() {
+            let _ = page_view.set_bounds(page);
+        }
+        if let Some(settings) = &self.settings_webview {
+            let _ = settings.set_bounds(page);
+            let _ = settings.set_visible(self.settings_open);
+        }
+        if let Some(drawer) = &self.drawer {
+            if dw > 0 {
+                let _ = drawer.set_bounds(drawer_bounds(
+                    width,
+                    height,
+                    show_bookmarks_bar,
+                    self.panel_mode,
+                    dw,
+                ));
+                let _ = drawer.set_visible(true);
+            } else {
+                let _ = drawer.set_visible(false);
+            }
+        }
+    }
+
+    /// Sets the expandable panel mode. Closed set of values; no arbitrary sizes.
+    pub(super) fn set_panel_mode(&mut self, mode: PanelMode) {
+        if self.panel_mode == mode {
+            return;
+        }
+        self.panel_mode = mode;
+        self.relayout();
+    }
+
+    pub(super) fn reload_start_pages(&self) {
+        for (id, page) in &self.pages {
+            if self
+                .tabs
+                .get(*id)
+                .is_some_and(|tab| tab.url() == START_PAGE_URL)
+                && let Err(error) = page.reload()
+            {
+                eprintln!("Start page theme reload failed: {error}");
+            }
+        }
+    }
+}
