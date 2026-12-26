@@ -41,8 +41,8 @@ use super::App;
 use super::layout::{chrome_bounds, drawer_bounds, effective_drawer_width, page_bounds};
 use super::security::{
     classify_new_window_request, is_allowed_page_url, is_chrome_origin, is_chrome_url, is_page_url,
-    poll_new_window_gesture, resolve_downloads_dir, sanitize_download_filename,
-    unique_download_path,
+    is_trusted_auth_popup_url, poll_new_window_gesture, resolve_downloads_dir,
+    sanitize_download_filename, unique_download_path,
 };
 use super::types::{
     BrowserEvent, CHROME_DRAWER_URL, CHROME_SETTINGS_URL, CHROME_URL, DrawerPanel, MAX_IPC_BYTES,
@@ -258,6 +258,20 @@ impl App {
                 #[cfg(not(windows))]
                 let (ctrl, shift, mbtn, lbtn) = (false, false, false, false);
                 let is_explicit_gesture = ctrl || (mbtn && !lbtn);
+                let source_url = tab_url_for_popup
+                    .read()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let blocked_as_ad_popup = !is_explicit_gesture
+                    && shield_enabled_for_popup.load(Ordering::Relaxed)
+                    && shield_engine_for_popup
+                        .read()
+                        .is_ok_and(|e| e.check_network(&url, &source_url, "popup"));
+                // Trusted HTTPS OAuth / SSO sign-in popups keep `window.opener`
+                // so Google, Microsoft, GitHub, Discord, etc. login flows work.
+                if !blocked_as_ad_popup && is_trusted_auth_popup_url(&url) {
+                    return NewWindowResponse::Allow;
+                }
                 let decision = classify_new_window_request(
                     allow_new_tab_links.load(Ordering::Relaxed),
                     ctrl,
@@ -268,15 +282,6 @@ impl App {
                 if let Some(background) = decision
                     && is_allowed_page_url(&url)
                 {
-                    let source_url = tab_url_for_popup
-                        .read()
-                        .map(|g| g.clone())
-                        .unwrap_or_default();
-                    let blocked_as_ad_popup = !is_explicit_gesture
-                        && shield_enabled_for_popup.load(Ordering::Relaxed)
-                        && shield_engine_for_popup
-                            .read()
-                            .is_ok_and(|e| e.check_network(&url, &source_url, "popup"));
                     if blocked_as_ad_popup {
                         #[cfg(windows)]
                         let _ =

@@ -290,6 +290,87 @@ pub(super) fn sanitize_tab_title(raw: &str) -> String {
     collapsed.chars().take(120).collect()
 }
 
+/// Returns true only for known HTTPS OAuth / SSO / checkout sign-in popups
+/// where preserving `window.opener` is required for authentication flows.
+pub(super) fn is_trusted_auth_popup_url(raw: &str) -> bool {
+    if !is_allowed_page_url(raw) {
+        return false;
+    }
+    let Ok(parsed) = Url::parse(raw) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host_raw) = parsed.host_str() else {
+        return false;
+    };
+    let host = host_raw.to_ascii_lowercase();
+    let path = parsed.path();
+
+    if matches!(
+        host.as_str(),
+        "accounts.google.com"
+            | "accounts.youtube.com"
+            | "login.microsoftonline.com"
+            | "login.live.com"
+            | "appleid.apple.com"
+            | "id.twitch.tv"
+            | "auth.riotgames.com"
+            | "oauth.battle.net"
+            | "account.battle.net"
+            | "checkout.stripe.com"
+            | "auth.mercadopago.com"
+    ) {
+        return true;
+    }
+
+    match host.as_str() {
+        "github.com" => path.starts_with("/login") || path.starts_with("/sessions"),
+        "gitlab.com" => path.starts_with("/oauth/") || path.starts_with("/users/sign_in"),
+        "discord.com" | "discordapp.com" => {
+            path.starts_with("/oauth2/") || path.starts_with("/login")
+        }
+        "steamcommunity.com" => path.starts_with("/openid/") || path.starts_with("/login"),
+        "www.epicgames.com" => path.starts_with("/id/"),
+        "www.facebook.com" => {
+            path.starts_with("/dialog/oauth")
+                || path.starts_with("/login")
+                || path
+                    .strip_prefix("/v")
+                    .and_then(|rest| rest.split_once('/'))
+                    .is_some_and(|(ver, tail)| {
+                        !ver.is_empty()
+                            && ver.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                            && tail.starts_with("dialog/oauth")
+                    })
+        }
+        "api.twitter.com" => path.starts_with("/oauth"),
+        "twitter.com" | "x.com" => path.starts_with("/i/oauth"),
+        "www.linkedin.com" => path.starts_with("/oauth/"),
+        "www.paypal.com" => {
+            path.starts_with("/checkoutnow")
+                || path.starts_with("/signin")
+                || path.starts_with("/cgi-bin/webscr")
+        }
+        _ => {
+            if [".auth0.com", ".okta.com", ".amazoncognito.com"]
+                .iter()
+                .any(|suffix| host.ends_with(suffix) && host.len() > suffix.len())
+            {
+                return true;
+            }
+            if [".firebaseapp.com", ".web.app"]
+                .iter()
+                .any(|suffix| host.ends_with(suffix) && host.len() > suffix.len())
+            {
+                return path.starts_with("/__/auth/");
+            }
+            false
+        }
+    }
+}
+
 /// Decides whether a `NewWindowRequested` callback should open a Pulse tab
 /// (`Some(background)`) or be blocked as a popup (`None`).
 pub(super) fn classify_new_window_request(
@@ -1080,6 +1161,35 @@ mod tests {
         assert_eq!(clamp_zoom(1.0, -ZOOM_STEP), 0.9);
         assert_eq!(clamp_zoom(2.0, ZOOM_STEP), MAX_ZOOM);
         assert_eq!(clamp_zoom(0.5, -ZOOM_STEP), MIN_ZOOM);
+    }
+
+    #[test]
+    fn trusted_auth_popup_url_allows_oauth_and_rejects_untrusted() {
+        for ok in [
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=123",
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            "https://appleid.apple.com/auth/authorize",
+            "https://github.com/login/oauth/authorize?client_id=abc",
+            "https://discord.com/oauth2/authorize?client_id=1",
+            "https://www.facebook.com/v18.0/dialog/oauth?client_id=1",
+            "https://checkout.stripe.com/c/pay/cs_test_123",
+            "https://my-app.auth0.com/authorize",
+            "https://my-app.firebaseapp.com/__/auth/handler",
+        ] {
+            assert!(is_trusted_auth_popup_url(ok), "expected allowed: {ok}");
+        }
+        for bad in [
+            "http://accounts.google.com/o/oauth2/auth",
+            "https://accounts.google.com.evil.com/login",
+            "https://user:pass@accounts.google.com/o/oauth2/auth",
+            "https://github.com/torvalds/linux",
+            "https://my-app.firebaseapp.com/evil",
+            "https://auth0.com/pricing",
+            "http://127.0.0.1:18765/popup",
+            "https://ads.example.com/popunder",
+        ] {
+            assert!(!is_trusted_auth_popup_url(bad), "expected blocked: {bad}");
+        }
     }
 
     #[test]
