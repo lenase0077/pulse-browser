@@ -1139,6 +1139,9 @@ impl App {
                 .is_some_and(|t| t.elapsed() < Duration::from_millis(250))
         {
             self.bookmark_menu_last_key = None;
+            if let Some(chrome) = &self.chrome {
+                let _ = chrome.evaluate_script("window.syncBookmarkMenuClosed?.()");
+            }
             return;
         }
 

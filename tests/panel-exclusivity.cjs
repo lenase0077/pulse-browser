@@ -873,17 +873,42 @@ window.setBookmarks([
   { url: 'https://ff.example.com/', title: 'Firefox Site', folder: 'Importado/Mozilla Firefox' }
 ]);
 // 1. Top mode uses native floating popup (`bookmark_menu.open`), never expanding chrome with panel.set 'menu'.
+window.setBookmarks([
+  { url: 'https://root.example.com/', title: 'Root Link' },
+  { url: 'https://imp.example.com/', title: 'Top Imported', folder: 'Importado' },
+  { url: 'https://chrome.example.com/', title: 'Chrome Site', folder: 'Importado/De Google Chrome' },
+  { url: 'https://ff.example.com/', title: 'Firefox Site', folder: 'Importado/Mozilla Firefox' },
+  { url: 'https://other.example.com/', title: 'Other Site', folder: 'Otros' }
+]);
 window.setPreferences({ preset: 'pulse-crimson', layout: 'top', show_bookmarks_bar: true, writable: true });
 const topPanelSetCount = messages.filter(m => m.action === 'panel.set').length;
 const topFolderChips = all['bookmarks-list'].querySelectorAll('.bookmark-folder-chip');
-assert.strictEqual(topFolderChips.length, 1, 'root bar renders single Importado folder chip');
+assert.strictEqual(topFolderChips.length, 2, 'root bar renders Importado and Otros folder chips');
+const openCountBeforeHover = messages.filter(m => m.action === 'bookmark_menu.open').length;
+topFolderChips[1].dispatch('mouseenter');
+assert.strictEqual(messages.filter(m => m.action === 'bookmark_menu.open').length, openCountBeforeHover, 'hover when closed does not open folder');
 topFolderChips[0].dispatch('click');
 assert.strictEqual(messages.filter(m => m.action === 'panel.set').length, topPanelSetCount, 'Top mode folder click must not send panel.set');
 const openMsg = messages.findLast(m => m.action === 'bookmark_menu.open');
 assert.ok(openMsg, 'Top mode folder click sends bookmark_menu.open');
 assert.strictEqual(JSON.parse(openMsg.value).path, 'Importado', 'bookmark_menu.open targets Importado');
 assert.strictEqual(all['bookmark-menu-panel'].hidden, true, 'Top mode keeps inline bookmark-menu-panel hidden');
+topFolderChips[1].dispatch('mouseenter');
+const hoverSwitchMsg = messages.findLast(m => m.action === 'bookmark_menu.open');
+assert.strictEqual(JSON.parse(hoverSwitchMsg.value).path, 'Otros', 'hovering another folder while open switches popup immediately');
 window.syncBookmarkMenuClosed();
+const openCountBeforeReopen = messages.filter(m => m.action === 'bookmark_menu.open').length;
+topFolderChips[1].dispatch('click');
+assert.strictEqual(messages.filter(m => m.action === 'bookmark_menu.open').length, openCountBeforeReopen + 1, 'single click reopens folder immediately after close');
+window.syncBookmarkMenuClosed();
+
+// Restore single-folder list for Sidebar assertions below.
+window.setBookmarks([
+  { url: 'https://root.example.com/', title: 'Root Link' },
+  { url: 'https://imp.example.com/', title: 'Top Imported', folder: 'Importado' },
+  { url: 'https://chrome.example.com/', title: 'Chrome Site', folder: 'Importado/De Google Chrome' },
+  { url: 'https://ff.example.com/', title: 'Firefox Site', folder: 'Importado/Mozilla Firefox' }
+]);
 
 // 2. Sidebar mode keeps inline bookmark-menu-panel with nested drill-down.
 window.setPreferences({ preset: 'pulse-crimson', layout: 'sidebar', show_bookmarks_bar: true, writable: true });
