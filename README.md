@@ -7,7 +7,7 @@
 [![Rust Edition 2024](https://img.shields.io/badge/Rust-Edition_2024-e43717?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Platform Windows](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
 [![License MIT](https://img.shields.io/badge/License-MIT-ff4d5f?style=for-the-badge)](LICENSE)
-[![Tests Passing](https://img.shields.io/badge/Tests-216_passing-10b981?style=for-the-badge)](tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-217_passing-10b981?style=for-the-badge)](tests/)
 [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/linceros)
 
 <p>
@@ -17,6 +17,7 @@
 
 <p>
   <a href="#features">Features</a> ·
+  <a href="#footprint--benchmarks">Benchmarks</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -55,6 +56,22 @@
 | **Privacy-First Defaults** | Fail-closed startup permission reset, default-DENY site permissions, HTTPS-First upgrades, private tabs, DPAPI-encrypted native password/autofill storage (always off in private tabs), and one-click cookie clearing. |
 | **Frameless Custom Chrome** | Undecorated native window with rounded corners, drop shadow, tapered neon active tab accent, Command Palette (`Ctrl+K`), slide-in resizable right drawer (`History`, `Downloads`, `Bookmarks`), and 6 built-in themes + custom hex accent. |
 | **Multi-Window & Import** | Full multi-window support (`Ctrl+N`, `Move tab to new window`) and safe bookmark import with folders from Opera GX, Chrome, Edge, Brave, Vivaldi, or Firefox HTML exports. |
+
+---
+
+## Footprint & Benchmarks
+
+Measured on Windows 11 with a cold start on the default Start Page (isolated profile, release build). Unlike many shell benchmarks that only report the tiny host executable, we measure the **entire WebView2 process tree** honestly:
+
+| Metric | Measured | Notes |
+| --- | ---: | --- |
+| **Release executable (`pulse-browser.exe`)** | **5.65 MB** | Standalone native Rust binary — zero bundled Chromium / zero Electron |
+| **Rust shell process only** | **4.3 MB** Private (`24.2 MB` WS) | Chrome host, `adblock-rust`, Workspaces, session worker |
+| **WebView2 tree (`7 × msedgewebview2.exe`)** | **216.9 MB** Private (`380.4 MB` WS) | Shared OS Edge WebView2 runtime rendering Chrome + Start Page |
+| **Total cold-start RAM (full tree)** | **~221 MB** Private (`~405 MB` WS) | Complete end-to-end footprint with zero hidden child processes |
+
+- Background tabs in inactive Workspaces (or after the sleep timeout) are suspended via WebView2 `TrySuspend` — **0% CPU** and instant resume without reloading.
+- Heavy web apps (YouTube, Discord, etc.) consume Chromium rendering memory regardless of browser shell; Pulse minimizes the **browser overhead**, not the site's JavaScript.
 
 ---
 
@@ -151,7 +168,7 @@ src/
 
 ```powershell
 cargo fmt --all -- --check
-cargo test --all-targets          # 216 passed (114 lib + 96 bin + 6 example)
+cargo test --all-targets          # 217 passed (114 lib + 97 bin + 6 example)
 cargo clippy --all-targets -- -D warnings
 node tests\panel-exclusivity.cjs  # Chrome UI, panels, omnibox, shortcuts & ARIA
 
@@ -171,6 +188,7 @@ Pulse Browser is honest about what it is and is not:
 - **No IPC on remote pages:** only trusted local chrome WebViews (`pulse://localhost/`) receive an IPC handler, verified by exact origin and byte cap (`MAX_IPC_BYTES = 4096`).
 - **Zero-JS Start Page:** `src/start.html` enforces `script-src 'none'` and has no IPC; the `+ Add shortcut` link is intercepted strictly when the active tab is the exact `https://pulse-home.localhost/` origin.
 - **Fail-closed startup:** existing WebView2 permission grants are reset to DENY before any remote page loads (with a 5-second timeout).
+- **Trusted OAuth / SSO popups:** scripted and ad popups stay blocked, while explicit user gestures (`Middle-click`, `Ctrl+Click`) open tabs and a strict HTTPS allowlist (`accounts.google.com`, `login.microsoftonline.com`, `appleid.apple.com`, `github.com/login`, `discord.com/oauth2/`, `checkout.stripe.com`, `*.auth0.com`, `*.okta.com`, `*.firebaseapp.com/__/auth/`, etc.) preserves `window.opener` so sign-in flows work natively (unless blocked by Shield).
 - **Local data only:** session, bookmarks, history, preferences, favicons, and custom wallpaper live under `%LOCALAPPDATA%\Pulse Browser\`. No telemetry is sent anywhere.
 - **Unsigned indie binaries:** if you distribute prebuilt `.exe` binaries without a code-signing certificate, Windows SmartScreen will show an "Unknown publisher" warning. Building from source avoids it completely.
 
