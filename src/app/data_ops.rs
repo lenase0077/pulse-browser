@@ -9,7 +9,7 @@ use crate::navigation;
 use super::App;
 use super::security::{
     bookmark_title, history_completion_allowed, is_recordable_page_url, normalize_shortcut_url,
-    parse_bookmark_target,
+    parse_bookmark_open, parse_bookmark_target,
 };
 use super::storage::now_unix_seconds;
 use super::types::{BookmarkAddCommand, ShortcutAddCommand};
@@ -163,10 +163,10 @@ impl App {
         self.set_bookmarks_status("Bookmark removed");
     }
 
-    /// Opens a bookmarked URL in the current tab. Membership + safe scheme
-    /// validated; staleness/unknown URLs are no-ops with visible error.
+    /// Opens a bookmarked URL in the current tab or a new tab. Membership +
+    /// safe scheme validated; staleness/unknown URLs are no-ops with visible error.
     pub(super) fn open_bookmark(&mut self, value: &str) {
-        let Some(url) = parse_bookmark_target(value) else {
+        let Some((url, new_tab)) = parse_bookmark_open(value) else {
             self.set_bookmarks_status("Cannot open an invalid bookmark");
             return;
         };
@@ -174,7 +174,14 @@ impl App {
             self.set_bookmarks_status("Bookmark not found");
             return;
         }
-        self.navigate(&url); // is_page_url + resolve_address re-checked
+        if new_tab {
+            if let Err(error) = self.open_tab(&url) {
+                self.set_bookmarks_status(&format!("Could not open bookmark tab: {error}"));
+                return;
+            }
+        } else {
+            self.navigate(&url); // is_page_url + resolve_address re-checked
+        }
         self.push_bookmarks();
     }
 

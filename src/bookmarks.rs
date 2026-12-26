@@ -34,15 +34,32 @@ pub struct Bookmark {
     pub folder: Option<String>,
 }
 
-/// Normalizes an optional bookmark folder name (trims, collapses whitespace, max 40 chars).
+/// Normalizes an optional bookmark folder path (supports `/`-delimited nested
+/// folders, collapses whitespace per segment, max 48 chars/segment, max 8
+/// segments, max 240 chars total).
 pub fn sanitize_folder(raw: Option<&str>) -> Option<String> {
     let raw = raw?;
-    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.is_empty() {
+    let mut segments = Vec::new();
+    for part in raw.split('/') {
+        let collapsed = part.split_whitespace().collect::<Vec<_>>().join(" ");
+        if collapsed.is_empty() {
+            continue;
+        }
+        let truncated: String = collapsed.chars().take(48).collect();
+        let trimmed = truncated.trim();
+        if !trimmed.is_empty() {
+            segments.push(trimmed.to_string());
+        }
+        if segments.len() >= 8 {
+            break;
+        }
+    }
+    if segments.is_empty() {
         return None;
     }
-    let truncated: String = collapsed.chars().take(40).collect();
-    let final_str = truncated.trim().to_string();
+    let joined = segments.join("/");
+    let capped: String = joined.chars().take(240).collect();
+    let final_str = capped.trim().trim_end_matches('/').to_string();
     (!final_str.is_empty()).then_some(final_str)
 }
 
@@ -729,6 +746,11 @@ mod tests {
             sanitize_folder(Some("  Dev   Tools  ")),
             Some("Dev Tools".to_string())
         );
+        assert_eq!(
+            sanitize_folder(Some("  Importado /  De Google Chrome /  ")),
+            Some("Importado/De Google Chrome".to_string())
+        );
+        assert_eq!(sanitize_folder(Some("///  /  ")), None);
 
         let path = unique_temp_path();
         let mut store = Bookmarks::new();

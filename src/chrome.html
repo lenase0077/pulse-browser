@@ -441,6 +441,7 @@
     }
     .bookmark-folder-chip {
       flex: 0 0 auto;
+      max-width: 155px;
       height: 26px;
       padding: 0 8px;
       border: 0;
@@ -453,7 +454,13 @@
       align-items: center;
       gap: 6px;
       white-space: nowrap;
-      transition: background-color 120ms ease, color 120ms ease;
+      overflow: hidden;
+      transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+    }
+    .bookmark-folder-chip > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .bookmark-folder-chip svg {
       flex: 0 0 auto;
@@ -465,6 +472,271 @@
     }
     .bookmark-folder-chip:hover svg {
       color: var(--pulse-red-hot);
+    }
+    .bookmark-folder-chip.is-active,
+    .bookmarks-overflow-btn.is-active {
+      background: var(--pulse-accent-soft, rgba(255, 39, 86, 0.16));
+      color: #f8fafc;
+      box-shadow: inset 0 0 0 1px var(--pulse-accent-border, rgba(255, 39, 86, 0.45));
+    }
+    .bookmark-folder-chip.is-active svg {
+      color: var(--pulse-red-hot);
+    }
+    .bookmarks-overflow-btn {
+      order: 1;
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 15px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+    }
+    .bookmarks-overflow-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+    }
+    .bookmarks-overflow-btn[hidden] {
+      display: none !important;
+    }
+    [data-overflowed="true"] {
+      display: none !important;
+    }
+    #bookmark-menu-panel {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      background: rgba(7, 9, 14, 0.35);
+      padding: 4px 8px 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 0;
+    }
+    #bookmark-menu-panel[hidden] {
+      display: none !important;
+    }
+    .bm-dropdown-card {
+      position: relative;
+      width: 300px;
+      max-width: calc(100vw - 16px);
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--pulse-surface-2, #141722);
+      border: 1px solid var(--pulse-border-strong, rgba(255, 255, 255, 0.14));
+      border-radius: 8px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+    body[data-layout="sidebar"] .bm-dropdown-card {
+      width: 100%;
+      max-width: 100%;
+      margin-left: 0 !important;
+    }
+    .bm-dropdown-header {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .bm-dropdown-back {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bm-dropdown-back:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+    }
+    .bm-dropdown-back[hidden] {
+      display: none !important;
+    }
+    .bm-dropdown-title {
+      flex: 1 1 auto;
+      min-width: 0;
+      font-size: 12px;
+      font-weight: 600;
+      color: #f1f5f9;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bm-dropdown-count {
+      flex: 0 0 auto;
+      font-size: 10.5px;
+      color: #94a3b8;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .bm-dropdown-close {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bm-dropdown-close:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+    }
+    .bm-dropdown-search {
+      flex: 0 0 auto;
+      margin: 6px 6px 2px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(0, 0, 0, 0.25);
+      color: #f1f5f9;
+      font-size: 11.5px;
+    }
+    .bm-dropdown-search[hidden] {
+      display: none !important;
+    }
+    .bm-dropdown-list {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 4px;
+      margin: 0;
+      list-style: none;
+      scrollbar-width: thin;
+      scrollbar-color: var(--pulse-steel-5) transparent;
+    }
+    .bm-dropdown-row {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 30px;
+      padding: 0 6px;
+      border-radius: 5px;
+      color: #cbd5e1;
+      transition: background-color 110ms ease, color 110ms ease;
+    }
+    .bm-dropdown-row:hover,
+    .bm-dropdown-row:focus-within {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+    }
+    .bm-dropdown-main {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .bm-dropdown-icon {
+      flex: 0 0 16px;
+      width: 16px;
+      height: 16px;
+      border-radius: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--pulse-red);
+      overflow: hidden;
+    }
+    .bm-dropdown-icon svg {
+      color: #94a3b8;
+    }
+    .bm-dropdown-row:hover .bm-dropdown-icon svg {
+      color: var(--pulse-red-hot);
+    }
+    .bm-dropdown-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bm-dropdown-meta {
+      flex: 0 0 auto;
+      font-size: 10.5px;
+      color: #94a3b8;
+    }
+    .bm-dropdown-chevron {
+      flex: 0 0 auto;
+      font-size: 14px;
+      color: #94a3b8;
+      line-height: 1;
+    }
+    .bm-dropdown-actions {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      background: rgba(20, 23, 34, 0.96);
+      padding-left: 4px;
+      border-radius: 4px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 110ms ease;
+    }
+    .bm-dropdown-row:hover .bm-dropdown-actions,
+    .bm-dropdown-row:focus-within .bm-dropdown-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .bm-dropdown-actions button {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bm-dropdown-actions button:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
     }
     .bookmark-edit-btn {
       display: inline-flex;
@@ -490,12 +762,7 @@
       opacity: 1;
     }
     body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list .bookmark-edit-btn {
-      display: none;
-    }
-    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:hover .bookmark-edit-btn,
-    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:focus-within .bookmark-edit-btn {
-      display: inline-flex;
-      opacity: 1;
+      display: none !important;
     }
     .bookmark-inline-edit {
       display: inline-flex;
@@ -1339,8 +1606,7 @@
       align-items: center;
       gap: 4px;
       padding: 0;
-      overflow-x: auto;
-      overflow-y: hidden;
+      overflow: hidden;
       scrollbar-gutter: auto;
     }
     #bookmarks-list:empty {
@@ -1348,7 +1614,7 @@
     }
     #bookmarks-list li {
       flex: 0 0 auto;
-      max-width: 210px;
+      max-width: 155px;
       height: 26px;
       padding: 0 6px;
       border: 0;
@@ -1358,6 +1624,7 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
+      overflow: hidden;
       transition: background-color 120ms ease, color 120ms ease;
     }
     #bookmarks-list li:hover {
@@ -1404,12 +1671,7 @@
       opacity: 1;
     }
     body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list .bookmark-remove-item {
-      display: none;
-    }
-    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:hover .bookmark-remove-item,
-    body[data-surface="chrome"][data-layout="top"][data-bookmarks-bar="on"] #bookmarks-list li:focus-within .bookmark-remove-item {
-      display: inline-flex;
-      opacity: 1;
+      display: none !important;
     }
     #bookmarks-empty {
       order: 1;
@@ -2755,13 +3017,27 @@
     </div>
     <p class="bookmarks-error" id="bookmarks-error" role="alert" hidden></p>
     <ul id="bookmarks-list" aria-label="Bookmarks"></ul>
+    <button type="button" id="bookmarks-overflow-btn" class="bookmarks-overflow-btn" aria-label="More bookmarks" title="More bookmarks" aria-expanded="false" hidden>&#187;</button>
     <p class="empty" id="bookmarks-empty">No bookmarks &#8212; click &#9734; in the address bar to save a page</p>
+  </nav>
+  <nav class="panel" id="bookmark-menu-panel" aria-label="Bookmarks menu" hidden>
+    <div class="bm-dropdown-card" id="bookmark-menu-card">
+      <div class="bm-dropdown-header" id="bookmark-menu-header">
+        <button type="button" class="bm-dropdown-back" id="bookmark-menu-back" aria-label="Back to parent folder" title="Back" hidden>&#8592;</button>
+        <span class="bm-dropdown-title" id="bookmark-menu-title">Bookmarks</span>
+        <span class="bm-dropdown-count" id="bookmark-menu-count">0</span>
+        <button type="button" class="bm-dropdown-close" id="bookmark-menu-close" aria-label="Close bookmarks menu" title="Close">&#10005;</button>
+      </div>
+      <input type="text" class="bm-dropdown-search" id="bookmark-menu-search" placeholder="Filter folder..." aria-label="Filter bookmarks in folder" autocomplete="off" spellcheck="false" hidden>
+      <ul class="bm-dropdown-list" id="bookmark-menu-list" aria-label="Folder contents"></ul>
+      <p class="empty" id="bookmark-menu-empty" hidden>Empty folder</p>
+    </div>
   </nav>
   <nav class="panel" id="bookmark-save-panel" aria-label="Save bookmark" hidden>
     <div class="bookmark-save-bar">
       <span class="bookmark-save-label" id="bookmark-save-label">&#9733; Bookmark saved</span>
       <input id="bookmark-save-title" type="text" aria-label="Bookmark title" placeholder="Bookmark title" maxlength="120" autocomplete="off">
-      <input id="bookmark-save-folder" type="text" list="bookmark-folder-suggestions" aria-label="Bookmark folder" placeholder="Folder (optional)" maxlength="60" autocomplete="off">
+      <input id="bookmark-save-folder" type="text" list="bookmark-folder-suggestions" aria-label="Bookmark folder" placeholder="Folder (optional)" maxlength="240" autocomplete="off">
       <datalist id="bookmark-folder-suggestions"></datalist>
       <button type="button" class="action-btn action-btn-accent" id="bookmark-save-done">Done</button>
       <button type="button" class="action-btn" id="bookmark-save-remove">Remove</button>
@@ -3105,8 +3381,19 @@
       const bookmarkRemove = document.getElementById('bookmark-remove');
       const bookmarksManageBtn = document.getElementById('bookmarks-manage-btn');
       const bookmarksList = document.getElementById('bookmarks-list');
+      const bookmarksOverflowBtn = document.getElementById('bookmarks-overflow-btn');
       const bookmarksEmpty = document.getElementById('bookmarks-empty');
       const bookmarksError = document.getElementById('bookmarks-error');
+      const bookmarkMenuPanel = document.getElementById('bookmark-menu-panel');
+      const bookmarkMenuCard = document.getElementById('bookmark-menu-card');
+      const bookmarkMenuHeader = document.getElementById('bookmark-menu-header');
+      const bookmarkMenuBack = document.getElementById('bookmark-menu-back');
+      const bookmarkMenuTitle = document.getElementById('bookmark-menu-title');
+      const bookmarkMenuCount = document.getElementById('bookmark-menu-count');
+      const bookmarkMenuClose = document.getElementById('bookmark-menu-close');
+      const bookmarkMenuSearch = document.getElementById('bookmark-menu-search');
+      const bookmarkMenuList = document.getElementById('bookmark-menu-list');
+      const bookmarkMenuEmpty = document.getElementById('bookmark-menu-empty');
       const bookmarksManagerPanel = document.getElementById('bookmarks-manager-panel');
       const bookmarksManagerClose = document.getElementById('bookmarks-manager-close');
       const bookmarksManagerSearch = document.getElementById('bookmarks-manager-search');
@@ -3642,7 +3929,7 @@
       let openPanel = '';
       const panelOpen = () => openPanel !== '';
       const isTransientPanel = name =>
-        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'shortcut-add' || name === 'permission-prompt' || name === 'command';
+        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'bookmark-menu' || name === 'shortcut-add' || name === 'permission-prompt' || name === 'command';
       window.dismissTransientPanels = () => {
         if (isTransientPanel(openPanel)) setOpenPanel('');
       };
@@ -3654,6 +3941,7 @@
           const pinnedBar = document.body && document.body.dataset && document.body.dataset.layout === 'top' && document.body.dataset.bookmarksBar === 'on';
           return pinnedBar ? 'closed' : 'compact';
         }
+        if (which === 'bookmark-menu') return 'menu';
         if (which === 'bookmark-save' || which === 'shortcut-add' || which === 'permission-prompt' || which === 'tab-menu') return 'compact';
         return which === 'find' ? 'compact' : 'open';
       };
@@ -3663,6 +3951,7 @@
         if (which === 'command') return { panel: commandPanel, button: commandTrigger };
         if (which === 'find') return { panel: findPanel, button: address };
         if (which === 'omnibox') return { panel: omniboxPanel, button: address };
+        if (which === 'bookmark-menu') return { panel: bookmarkMenuPanel, button: bookmarkMenuTrigger || bookmarksOverflowBtn || bookmarksButton };
         if (which === 'bookmark-save') return { panel: bookmarkSavePanel, button: addressBookmark || bookmarksButton };
         if (which === 'shortcut-add') return { panel: shortcutAddPanel, button: address };
         if (which === 'permission-prompt') return { panel: permissionPromptPanel, button: address };
@@ -3717,7 +4006,7 @@
 
       const setOpenPanel = which => {
         const next =
-          (which === 'bookmarks' || which === 'bookmark-save' || which === 'shortcut-add' || which === 'permission-prompt' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
+          (which === 'bookmarks' || which === 'bookmark-menu' || which === 'bookmark-save' || which === 'shortcut-add' || which === 'permission-prompt' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
            which === 'command' || which === 'find' || which === 'downloads' || which === 'omnibox')
             ? which
             : '';
@@ -3737,10 +4026,21 @@
         if (next !== 'command' && next !== 'tab-menu') {
           contextTabId = null;
         }
+        if (next !== 'bookmark-menu') {
+          bookmarkMenuState.mode = '';
+          bookmarkMenuState.rootFolder = '';
+          bookmarkMenuState.path = '';
+          bookmarkMenuState.fromOverflow = false;
+          bookmarkMenuState.query = '';
+          bookmarkMenuEditingUrl = '';
+          syncActiveBookmarkTriggers();
+        }
         openPanel = next;
 
         bookmarksPanel.hidden = next !== 'bookmarks';
         bookmarksButton.setAttribute('aria-expanded', String(next === 'bookmarks'));
+        if (bookmarkMenuPanel) bookmarkMenuPanel.hidden = next !== 'bookmark-menu';
+        if (bookmarksOverflowBtn) bookmarksOverflowBtn.setAttribute('aria-expanded', String(next === 'bookmark-menu' && bookmarkMenuState.mode === 'overflow'));
         if (bookmarkSavePanel) bookmarkSavePanel.hidden = next !== 'bookmark-save';
         if (shortcutAddPanel) shortcutAddPanel.hidden = next !== 'shortcut-add';
         if (permissionPromptPanel) permissionPromptPanel.hidden = next !== 'permission-prompt';
@@ -3849,6 +4149,443 @@
         );
         if (fallback) fallback.focus();
       };
+      let bookmarkMenuTrigger = null;
+      const bookmarkMenuState = {
+        mode: '',
+        rootFolder: '',
+        path: '',
+        fromOverflow: false,
+        query: '',
+        anchorLeft: 8,
+        alignRight: false
+      };
+      let bookmarkMenuEditingUrl = '';
+      let barEntries = [];
+      let overflowedBookmarkEntries = [];
+      let bookmarkTree = { name: '', path: '', folders: new Map(), bookmarks: [] };
+
+      const makeFolderIcon = () => {
+        if (typeof document.createElementNS !== 'function') return null;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 20 20');
+        svg.setAttribute('width', '13');
+        svg.setAttribute('height', '13');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.6');
+        svg.setAttribute('stroke-linejoin', 'round');
+        svg.setAttribute('aria-hidden', 'true');
+        const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p.setAttribute('d', 'M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.7 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9z');
+        svg.append(p);
+        return svg;
+      };
+
+      const buildBookmarkTree = items => {
+        const root = { name: '', path: '', folders: new Map(), bookmarks: [] };
+        for (const item of items) {
+          if (!item || !item.url) continue;
+          const rawFolder = typeof item.folder === 'string' ? item.folder.trim() : '';
+          if (!rawFolder) {
+            root.bookmarks.push(item);
+            continue;
+          }
+          const segments = rawFolder.split('/').map(s => s.trim()).filter(Boolean);
+          let node = root;
+          let acc = '';
+          for (const seg of segments) {
+            acc = acc ? `${acc}/${seg}` : seg;
+            if (!node.folders.has(seg)) {
+              node.folders.set(seg, { name: seg, path: acc, folders: new Map(), bookmarks: [] });
+            }
+            node = node.folders.get(seg);
+          }
+          node.bookmarks.push(item);
+        }
+        return root;
+      };
+
+      const findBookmarkFolderNode = (tree, pathStr) => {
+        if (!pathStr) return tree;
+        const segments = pathStr.split('/').map(s => s.trim()).filter(Boolean);
+        let node = tree;
+        for (const seg of segments) {
+          const next = node.folders.get(seg);
+          if (!next) return null;
+          node = next;
+        }
+        return node;
+      };
+
+      const countFolderBookmarks = node => {
+        let total = node.bookmarks.length;
+        for (const child of node.folders.values()) {
+          total += countFolderBookmarks(child);
+        }
+        return total;
+      };
+
+      const openBookmarkUrl = (url, newTab) => {
+        send('bookmark.open', JSON.stringify(newTab ? { url, new_tab: true } : { url }));
+      };
+
+      const syncActiveBookmarkTriggers = () => {
+        const activeRoot = openPanel === 'bookmark-menu' && bookmarkMenuState.mode === 'folder' && !bookmarkMenuState.fromOverflow
+          ? bookmarkMenuState.rootFolder
+          : '';
+        if (bookmarksList && typeof bookmarksList.querySelectorAll === 'function') {
+          for (const chip of bookmarksList.querySelectorAll('.bookmark-folder-chip')) {
+            const isActive = Boolean(activeRoot && chip.dataset && chip.dataset.folderName === activeRoot);
+            if (chip.classList && typeof chip.classList.toggle === 'function') {
+              chip.classList.toggle('is-active', isActive);
+            }
+            if (typeof chip.setAttribute === 'function') {
+              chip.setAttribute('aria-expanded', String(isActive));
+            }
+          }
+        }
+        if (bookmarksOverflowBtn) {
+          const ovActive = openPanel === 'bookmark-menu' && (bookmarkMenuState.mode === 'overflow' || bookmarkMenuState.fromOverflow);
+          if (bookmarksOverflowBtn.classList && typeof bookmarksOverflowBtn.classList.toggle === 'function') {
+            bookmarksOverflowBtn.classList.toggle('is-active', ovActive);
+          }
+          bookmarksOverflowBtn.setAttribute('aria-expanded', String(ovActive));
+        }
+      };
+
+      const positionBookmarkMenuCard = () => {
+        if (!bookmarkMenuCard || !bookmarkMenuCard.style) return;
+        if (currentPrefs.layout === 'sidebar') {
+          bookmarkMenuCard.style.marginLeft = '0px';
+          return;
+        }
+        const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1200;
+        const cardW = Math.min(300, Math.max(180, vw - 16));
+        const maxLeft = Math.max(0, vw - 16 - cardW);
+        const left = bookmarkMenuState.alignRight
+          ? maxLeft
+          : Math.max(0, Math.min(maxLeft, Math.round(bookmarkMenuState.anchorLeft - 8)));
+        bookmarkMenuCard.style.marginLeft = `${left}px`;
+      };
+
+      const renderBookmarkMenu = () => {
+        if (!bookmarkMenuPanel || !bookmarkMenuList) return;
+        let foldersToShow = [];
+        let bookmarksToShow = [];
+        let titleText = 'Bookmarks';
+        let showBack = false;
+
+        if (bookmarkMenuState.mode === 'overflow' && !bookmarkMenuState.path) {
+          titleText = 'More bookmarks';
+          for (const entry of overflowedBookmarkEntries) {
+            if (entry.kind === 'folder') {
+              const node = bookmarkTree.folders.get(entry.name);
+              if (node) foldersToShow.push(node);
+            } else {
+              bookmarksToShow.push(entry.item);
+            }
+          }
+        } else {
+          const node = findBookmarkFolderNode(bookmarkTree, bookmarkMenuState.path);
+          if (!node) {
+            setOpenPanel('');
+            return;
+          }
+          const parts = bookmarkMenuState.path.split('/').filter(Boolean);
+          titleText = parts.length ? parts[parts.length - 1] : 'Bookmarks';
+          showBack = parts.length > 1 || (bookmarkMenuState.fromOverflow && parts.length >= 1);
+          foldersToShow = Array.from(node.folders.values());
+          bookmarksToShow = node.bookmarks.slice();
+        }
+
+        const totalBeforeFilter = foldersToShow.length + bookmarksToShow.length;
+        if (bookmarkMenuSearch) {
+          bookmarkMenuSearch.hidden = totalBeforeFilter <= 12 && !bookmarkMenuState.query;
+          if (bookmarkMenuSearch.value !== bookmarkMenuState.query) {
+            bookmarkMenuSearch.value = bookmarkMenuState.query;
+          }
+        }
+
+        const q = bookmarkMenuState.query.trim().toLowerCase();
+        if (q) {
+          foldersToShow = foldersToShow.filter(f => f.name.toLowerCase().includes(q));
+          bookmarksToShow = bookmarksToShow.filter(item => {
+            const hay = `${item.title || ''} ${item.url || ''}`.toLowerCase();
+            return hay.includes(q);
+          });
+        }
+
+        if (bookmarkMenuBack) bookmarkMenuBack.hidden = !showBack;
+        if (bookmarkMenuTitle) bookmarkMenuTitle.textContent = titleText;
+        const shownCount = foldersToShow.length + bookmarksToShow.length;
+        if (bookmarkMenuCount) bookmarkMenuCount.textContent = String(shownCount);
+
+        const rows = [];
+        for (const folder of foldersToShow) {
+          const li = document.createElement('li');
+          li.className = 'bm-dropdown-row';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'bm-dropdown-main';
+          btn.setAttribute('aria-label', `Open folder ${folder.name}`);
+          btn.title = folder.path.replace(/\//g, ' / ');
+          const icon = document.createElement('span');
+          icon.className = 'bm-dropdown-icon';
+          const ficon = makeFolderIcon();
+          if (ficon) icon.append(ficon);
+          const label = document.createElement('span');
+          label.className = 'bm-dropdown-label';
+          label.textContent = folder.name;
+          const meta = document.createElement('span');
+          meta.className = 'bm-dropdown-meta';
+          meta.textContent = String(countFolderBookmarks(folder));
+          const chev = document.createElement('span');
+          chev.className = 'bm-dropdown-chevron';
+          chev.setAttribute('aria-hidden', 'true');
+          chev.textContent = '\u203a';
+          btn.append(icon, label, meta, chev);
+          btn.addEventListener('click', () => {
+            bookmarkMenuState.query = '';
+            bookmarkMenuState.path = folder.path;
+            if (bookmarkMenuState.mode === 'overflow') {
+              bookmarkMenuState.fromOverflow = true;
+            }
+            bookmarkMenuState.mode = 'folder';
+            renderBookmarkMenu();
+          });
+          li.append(btn);
+          rows.push(li);
+        }
+
+        for (const item of bookmarksToShow) {
+          const itemUrl = String(item.url || '').trim();
+          const itemTitle = String(item.title || item.url || '').trim();
+          const itemFolder = typeof item.folder === 'string' ? item.folder.trim() : '';
+          const li = document.createElement('li');
+          li.className = 'bm-dropdown-row';
+
+          if (bookmarkMenuEditingUrl === itemUrl) {
+            const formWrap = document.createElement('div');
+            formWrap.className = 'bookmark-inline-edit';
+            const titleIn = document.createElement('input');
+            titleIn.type = 'text';
+            titleIn.value = itemTitle;
+            titleIn.placeholder = 'Title';
+            titleIn.setAttribute('aria-label', 'Bookmark title');
+            const folderIn = document.createElement('input');
+            folderIn.type = 'text';
+            folderIn.value = itemFolder;
+            folderIn.placeholder = 'Folder/Subfolder';
+            folderIn.setAttribute('aria-label', 'Bookmark folder');
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'action-btn action-btn-accent';
+            saveBtn.textContent = 'Save';
+            saveBtn.addEventListener('click', () => {
+              bookmarkMenuEditingUrl = '';
+              send('bookmark.edit', JSON.stringify({
+                url: itemUrl,
+                title: titleIn.value,
+                folder: folderIn.value.trim() || null
+              }));
+            });
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'action-btn';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', () => {
+              bookmarkMenuEditingUrl = '';
+              renderBookmarkMenu();
+            });
+            formWrap.append(titleIn, folderIn, saveBtn, cancelBtn);
+            li.append(formWrap);
+            rows.push(li);
+            continue;
+          }
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'bm-dropdown-main';
+          btn.setAttribute('aria-label', `Open bookmark ${itemTitle || itemUrl}`);
+          btn.title = itemTitle && itemTitle !== itemUrl ? `${itemTitle}\n${itemUrl}` : itemUrl;
+          btn.addEventListener('click', event => {
+            const openInNewTab = Boolean(event && (event.ctrlKey || event.metaKey));
+            openBookmarkUrl(itemUrl, openInNewTab);
+            if (!openInNewTab) setOpenPanel('');
+          });
+          btn.addEventListener('auxclick', event => {
+            if (event && event.button === 1) {
+              event.preventDefault();
+              openBookmarkUrl(itemUrl, true);
+            }
+          });
+
+          const icon = document.createElement('span');
+          icon.className = 'bm-dropdown-icon';
+          if (typeof item.favicon === 'string' && item.favicon.startsWith('data:image/png;base64,')) {
+            const img = document.createElement('img');
+            img.className = 'favicon-img';
+            img.src = item.favicon;
+            img.alt = '';
+            icon.append(img);
+          } else {
+            icon.textContent = tabMonogram(itemUrl);
+          }
+          const label = document.createElement('span');
+          label.className = 'bm-dropdown-label';
+          label.textContent = itemTitle;
+          btn.append(icon, label);
+
+          const actions = document.createElement('span');
+          actions.className = 'bm-dropdown-actions';
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.textContent = '\u270e';
+          editBtn.title = 'Edit';
+          editBtn.setAttribute('aria-label', `Edit bookmark ${itemTitle || itemUrl}`);
+          editBtn.disabled = !bookmarksWritable;
+          editBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            bookmarkMenuEditingUrl = itemUrl;
+            renderBookmarkMenu();
+          });
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.textContent = '\u00d7';
+          removeBtn.title = 'Remove';
+          removeBtn.setAttribute('aria-label', `Remove bookmark ${itemTitle || itemUrl}`);
+          removeBtn.disabled = !bookmarksWritable;
+          removeBtn.addEventListener('click', event => {
+            event.stopPropagation();
+            send('bookmark.remove', JSON.stringify({ url: itemUrl }));
+          });
+          actions.append(editBtn, removeBtn);
+
+          li.append(btn, actions);
+          rows.push(li);
+        }
+
+        bookmarkMenuList.replaceChildren(...rows);
+        if (bookmarkMenuEmpty) {
+          bookmarkMenuEmpty.hidden = rows.length !== 0;
+          bookmarkMenuEmpty.textContent = q ? 'No matching bookmarks' : 'Empty folder';
+        }
+        positionBookmarkMenuCard();
+        syncActiveBookmarkTriggers();
+      };
+
+      const openFolderMenu = (folderName, anchorEl) => {
+        if (openPanel === 'bookmark-menu' && bookmarkMenuState.mode === 'folder' && !bookmarkMenuState.fromOverflow && bookmarkMenuState.rootFolder === folderName) {
+          setOpenPanel('');
+          return;
+        }
+        bookmarkMenuTrigger = anchorEl || bookmarksButton;
+        const rect = anchorEl && typeof anchorEl.getBoundingClientRect === 'function' ? anchorEl.getBoundingClientRect() : null;
+        bookmarkMenuState.mode = 'folder';
+        bookmarkMenuState.rootFolder = folderName;
+        bookmarkMenuState.path = folderName;
+        bookmarkMenuState.fromOverflow = false;
+        bookmarkMenuState.query = '';
+        bookmarkMenuState.anchorLeft = rect ? rect.left : 8;
+        bookmarkMenuState.alignRight = false;
+        bookmarkMenuEditingUrl = '';
+        setOpenPanel('bookmark-menu');
+        renderBookmarkMenu();
+      };
+
+      const openOverflowMenu = () => {
+        if (openPanel === 'bookmark-menu' && (bookmarkMenuState.mode === 'overflow' || bookmarkMenuState.fromOverflow)) {
+          setOpenPanel('');
+          return;
+        }
+        bookmarkMenuTrigger = bookmarksOverflowBtn || bookmarksButton;
+        bookmarkMenuState.mode = 'overflow';
+        bookmarkMenuState.rootFolder = '';
+        bookmarkMenuState.path = '';
+        bookmarkMenuState.fromOverflow = false;
+        bookmarkMenuState.query = '';
+        bookmarkMenuState.alignRight = true;
+        bookmarkMenuEditingUrl = '';
+        setOpenPanel('bookmark-menu');
+        renderBookmarkMenu();
+      };
+
+      const updateBookmarksOverflow = () => {
+        if (!bookmarksList || !bookmarksOverflowBtn) return;
+        const children = Array.isArray(bookmarksList.children) ? bookmarksList.children : Array.from(bookmarksList.children || []);
+        for (const el of children) {
+          if (el && el.dataset) delete el.dataset.overflowed;
+        }
+        const avail = bookmarksList.clientWidth || 0;
+        if (!avail) {
+          overflowedBookmarkEntries = [];
+          bookmarksOverflowBtn.hidden = true;
+          return;
+        }
+        const listLeft = bookmarksList.offsetLeft || 0;
+        const nextOverflow = [];
+        for (let i = 0; i < children.length; i++) {
+          const el = children[i];
+          const right = ((el.offsetLeft || 0) - listLeft) + (el.offsetWidth || 0);
+          if (right > avail && barEntries[i]) {
+            if (el.dataset) el.dataset.overflowed = 'true';
+            nextOverflow.push(barEntries[i]);
+          }
+        }
+        overflowedBookmarkEntries = nextOverflow;
+        bookmarksOverflowBtn.hidden = nextOverflow.length === 0;
+        if (openPanel === 'bookmark-menu' && bookmarkMenuState.mode === 'overflow' && !bookmarkMenuState.path) {
+          if (nextOverflow.length === 0) setOpenPanel('');
+          else renderBookmarkMenu();
+        }
+      };
+
+      if (bookmarksOverflowBtn) {
+        bookmarksOverflowBtn.addEventListener('click', () => openOverflowMenu());
+      }
+      if (bookmarkMenuBack) {
+        bookmarkMenuBack.addEventListener('click', () => {
+          bookmarkMenuState.query = '';
+          bookmarkMenuEditingUrl = '';
+          const parts = bookmarkMenuState.path.split('/').filter(Boolean);
+          if (parts.length > 1) {
+            bookmarkMenuState.path = parts.slice(0, -1).join('/');
+            renderBookmarkMenu();
+          } else if (bookmarkMenuState.fromOverflow) {
+            bookmarkMenuState.mode = 'overflow';
+            bookmarkMenuState.path = '';
+            bookmarkMenuState.fromOverflow = false;
+            renderBookmarkMenu();
+          }
+        });
+      }
+      if (bookmarkMenuClose) {
+        bookmarkMenuClose.addEventListener('click', () => setOpenPanel(''));
+      }
+      if (bookmarkMenuSearch) {
+        bookmarkMenuSearch.addEventListener('input', () => {
+          bookmarkMenuState.query = bookmarkMenuSearch.value;
+          renderBookmarkMenu();
+        });
+      }
+      if (bookmarkMenuPanel) {
+        bookmarkMenuPanel.addEventListener('click', event => {
+          if (event && event.target === bookmarkMenuPanel) {
+            setOpenPanel('');
+          }
+        });
+      }
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('resize', () => {
+          updateBookmarksOverflow();
+          if (openPanel === 'bookmark-menu') positionBookmarkMenuCard();
+        });
+      }
+      if (typeof ResizeObserver === 'function' && bookmarksList) {
+        const bmResizeObserver = new ResizeObserver(() => updateBookmarksOverflow());
+        bmResizeObserver.observe(bookmarksList);
+      }
+
       const renderBookmarks = value => {
         const items = Array.isArray(value) ? value : [];
         savedBookmarks = items;
@@ -3859,68 +4596,32 @@
             ? { url: focused.dataset.bookmarkUrl, action: focused.dataset.bookmarkAction }
             : null;
 
-        const folderNames = Array.from(new Set(
-          items
-            .map(item => (item && typeof item.folder === 'string' ? item.folder.trim() : ''))
-            .filter(Boolean)
-        ));
-        if (activeBookmarkFolder && !folderNames.includes(activeBookmarkFolder)) {
-          activeBookmarkFolder = '';
-        }
-
-        const makeFolderIcon = () => {
-          if (typeof document.createElementNS !== 'function') return null;
-          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-          svg.setAttribute('viewBox', '0 0 20 20');
-          svg.setAttribute('width', '13');
-          svg.setAttribute('height', '13');
-          svg.setAttribute('fill', 'none');
-          svg.setAttribute('stroke', 'currentColor');
-          svg.setAttribute('stroke-width', '1.6');
-          svg.setAttribute('stroke-linejoin', 'round');
-          svg.setAttribute('aria-hidden', 'true');
-          const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-          p.setAttribute('d', 'M2.5 5.5A1.5 1.5 0 0 1 4 4h3.6l1.7 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9z');
-          svg.append(p);
-          return svg;
-        };
+        bookmarkTree = buildBookmarkTree(items);
+        barEntries = [];
         const nodes = [];
-        if (activeBookmarkFolder) {
-          const back = document.createElement('button');
-          back.type = 'button';
-          back.className = 'bookmark-folder-chip';
-          back.textContent = `\u2190 ${activeBookmarkFolder}`;
-          back.addEventListener('click', () => {
-            activeBookmarkFolder = '';
-            renderBookmarks(savedBookmarks);
-          });
-          nodes.push(back);
-        } else {
-          for (const fname of folderNames) {
-            const fbtn = document.createElement('button');
-            fbtn.type = 'button';
-            fbtn.className = 'bookmark-folder-chip';
-            const ficon = makeFolderIcon();
-            if (ficon) {
-              const flabel = document.createElement('span');
-              flabel.textContent = fname;
-              fbtn.append(ficon, flabel);
-            } else {
-              fbtn.textContent = fname;
-            }
-            fbtn.addEventListener('click', () => {
-              activeBookmarkFolder = fname;
-              renderBookmarks(savedBookmarks);
-            });
-            nodes.push(fbtn);
+
+        for (const folder of bookmarkTree.folders.values()) {
+          const fbtn = document.createElement('button');
+          fbtn.type = 'button';
+          fbtn.className = 'bookmark-folder-chip';
+          fbtn.dataset.folderName = folder.name;
+          fbtn.title = `${folder.name} (${countFolderBookmarks(folder)})`;
+          fbtn.setAttribute('aria-haspopup', 'menu');
+          fbtn.setAttribute('aria-expanded', 'false');
+          const ficon = makeFolderIcon();
+          if (ficon) {
+            const flabel = document.createElement('span');
+            flabel.textContent = folder.name;
+            fbtn.append(ficon, flabel);
+          } else {
+            fbtn.textContent = folder.name;
           }
+          fbtn.addEventListener('click', () => openFolderMenu(folder.name, fbtn));
+          nodes.push(fbtn);
+          barEntries.push({ kind: 'folder', name: folder.name });
         }
 
-        const visibleItems = activeBookmarkFolder
-          ? items.filter(item => (item && typeof item.folder === 'string' ? item.folder.trim() : '') === activeBookmarkFolder)
-          : items.filter(item => !(item && typeof item.folder === 'string' && item.folder.trim()));
-
-        for (const item of visibleItems) {
+        for (const item of bookmarkTree.bookmarks) {
           const itemUrl = String((item && item.url) || '').trim();
           const itemTitle = String((item && (item.title || item.url)) || '').trim();
           const itemFolder = item && typeof item.folder === 'string' ? item.folder.trim() : '';
@@ -3963,6 +4664,7 @@
             formWrap.append(titleIn, folderIn, saveBtn, cancelBtn);
             li.append(formWrap);
             nodes.push(li);
+            barEntries.push({ kind: 'bookmark', item });
             continue;
           }
 
@@ -3973,7 +4675,15 @@
           open.title = itemTitle && itemTitle !== itemUrl ? `${itemTitle}\n${itemUrl}` : itemUrl;
           open.dataset.bookmarkUrl = itemUrl;
           open.dataset.bookmarkAction = 'open';
-          open.addEventListener('click', () => send('bookmark.open', JSON.stringify({ url: itemUrl })));
+          open.addEventListener('click', event => {
+            openBookmarkUrl(itemUrl, Boolean(event && (event.ctrlKey || event.metaKey)));
+          });
+          open.addEventListener('auxclick', event => {
+            if (event && event.button === 1) {
+              event.preventDefault();
+              openBookmarkUrl(itemUrl, true);
+            }
+          });
 
           const mono = document.createElement('span');
           mono.className = 'bookmark-monogram';
@@ -4024,10 +4734,20 @@
 
           li.append(open, edit, remove);
           nodes.push(li);
+          barEntries.push({ kind: 'bookmark', item });
         }
         bookmarksList.replaceChildren(...nodes);
         bookmarksEmpty.hidden = items.length !== 0;
         restoreBookmarkFocus(snapshot);
+        syncActiveBookmarkTriggers();
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(updateBookmarksOverflow);
+        } else {
+          updateBookmarksOverflow();
+        }
+        if (openPanel === 'bookmark-menu') {
+          renderBookmarkMenu();
+        }
         renderBookmarksManager();
       };
       let managerBookmarkFolder = '';
@@ -4058,14 +4778,14 @@
           return btn;
         };
         pills.push(makePill('All', ''));
-        for (const fname of folderNames) pills.push(makePill(fname, fname));
+        for (const fname of folderNames) pills.push(makePill(fname.replace(/\//g, ' / '), fname));
         bookmarksManagerFolders.replaceChildren(...pills);
 
         const q = managerBookmarkQuery.trim().toLowerCase();
         const filtered = items.filter(item => {
           if (!item || !item.url) return false;
           const folder = typeof item.folder === 'string' ? item.folder.trim() : '';
-          if (managerBookmarkFolder && folder !== managerBookmarkFolder) return false;
+          if (managerBookmarkFolder && folder !== managerBookmarkFolder && !folder.startsWith(`${managerBookmarkFolder}/`)) return false;
           if (!q) return true;
           const hay = `${item.title || ''} ${item.url || ''} ${folder}`.toLowerCase();
           return hay.includes(q);

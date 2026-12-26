@@ -14,8 +14,10 @@ pub(super) const BOOKMARKS_BAR_HEIGHT: u32 = 34;
 /// request closed/compact/open but never an arbitrary size.
 pub(super) const COMPACT_PANEL_HEIGHT: u32 = 52;
 /// Extra height of the expandable panels. Native-owned; the trusted chrome can
-/// request closed/compact/open but never an arbitrary size.
+/// request closed/compact/open/menu but never an arbitrary size.
 pub(super) const PANEL_HEIGHT: u32 = 220;
+/// Extra height of dropdown menus anchored below the bookmarks bar.
+pub(super) const MENU_PANEL_HEIGHT: u32 = 340;
 /// Height of the full-width custom titlebar shown in vertical sidebar mode.
 pub(super) const SIDEBAR_TITLEBAR_HEIGHT: u32 = 34;
 /// Width of the vertical sidebar when no panel is open.
@@ -45,6 +47,7 @@ pub(super) fn chrome_height(height: u32, show_bookmarks_bar: bool, panel_mode: P
         PanelMode::Closed => 0,
         PanelMode::Compact => COMPACT_PANEL_HEIGHT,
         PanelMode::Open => PANEL_HEIGHT,
+        PanelMode::Menu => MENU_PANEL_HEIGHT,
     };
     let panel_extra = desired.min(height.saturating_sub(base + MIN_PAGE_HEIGHT));
     base + panel_extra
@@ -61,7 +64,7 @@ pub(super) fn page_height(height: u32, show_bookmarks_bar: bool, panel_mode: Pan
 pub(super) fn sidebar_width(width: u32, panel_mode: PanelMode) -> u32 {
     let desired = match panel_mode {
         PanelMode::Closed => SIDEBAR_WIDTH,
-        PanelMode::Compact | PanelMode::Open => SIDEBAR_PANEL_WIDTH,
+        PanelMode::Compact | PanelMode::Open | PanelMode::Menu => SIDEBAR_PANEL_WIDTH,
     };
     let max_allowed = width.saturating_sub(MIN_PAGE_WIDTH);
     if max_allowed >= 120 {
@@ -424,7 +427,12 @@ mod tests {
             4000,
         ] {
             for bar in [false, true] {
-                for mode in [PanelMode::Closed, PanelMode::Compact, PanelMode::Open] {
+                for mode in [
+                    PanelMode::Closed,
+                    PanelMode::Compact,
+                    PanelMode::Open,
+                    PanelMode::Menu,
+                ] {
                     let c = chrome_height(height, bar, mode);
                     let p = page_height(height, bar, mode);
                     assert!(c + p >= height, "no gap: {height} {bar} {mode:?}");
@@ -446,5 +454,23 @@ mod tests {
                 .width,
             1
         );
+    }
+
+    #[test]
+    fn bounds_menu_panel_uses_menu_height_and_clamps() {
+        assert_eq!(
+            chrome_height(1000, true, PanelMode::Menu),
+            TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT + MENU_PANEL_HEIGHT
+        );
+        assert_eq!(
+            page_height(1000, true, PanelMode::Menu),
+            1000 - TOOLBAR_HEIGHT - BOOKMARKS_BAR_HEIGHT - MENU_PANEL_HEIGHT
+        );
+        let tight = TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT + MIN_PAGE_HEIGHT + 40;
+        assert_eq!(
+            chrome_height(tight, true, PanelMode::Menu),
+            TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT + 40
+        );
+        assert_eq!(page_height(tight, true, PanelMode::Menu), MIN_PAGE_HEIGHT);
     }
 }

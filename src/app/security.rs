@@ -264,19 +264,24 @@ pub(super) fn normalize_shortcut_url(raw: &str) -> Option<String> {
 }
 
 pub(super) fn parse_bookmark_target(raw: &str) -> Option<String> {
+    parse_bookmark_open(raw).map(|(url, _)| url)
+}
+
+pub(super) fn parse_bookmark_open(raw: &str) -> Option<(String, bool)> {
     let raw = raw.trim();
     if raw.is_empty() || raw.len() > MAX_BOOKMARK_TARGET_BYTES {
         return None;
     }
-    let candidate = if raw.starts_with('{') {
-        serde_json::from_str::<BookmarkTarget>(raw).ok()?.url
+    let (candidate, new_tab) = if raw.starts_with('{') {
+        let parsed = serde_json::from_str::<BookmarkTarget>(raw).ok()?;
+        (parsed.url, parsed.new_tab)
     } else {
-        raw.to_string()
+        (raw.to_string(), false)
     };
     if candidate.len() > MAX_BOOKMARK_TARGET_BYTES {
         return None;
     }
-    validate_bookmark_url(&candidate)
+    validate_bookmark_url(&candidate).map(|url| (url, new_tab))
 }
 
 /// Bookmark title: caller title if non-empty, else hostname fallback.

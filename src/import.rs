@@ -231,16 +231,19 @@ fn collect_chromium_node(
         return;
     }
     let next_folder_owned = if depth >= 1 {
-        node.get("name")
-            .and_then(Value::as_str)
-            .and_then(|name| {
-                if depth == 1 && is_generic_root_folder_name(name) {
-                    None
-                } else {
-                    sanitize_folder(Some(name))
-                }
-            })
-            .or_else(|| current_folder.map(str::to_string))
+        let seg = node.get("name").and_then(Value::as_str).and_then(|name| {
+            if depth == 1 && is_generic_root_folder_name(name) {
+                None
+            } else {
+                sanitize_folder(Some(name))
+            }
+        });
+        match (current_folder, seg) {
+            (Some(parent), Some(child)) => sanitize_folder(Some(&format!("{parent}/{child}"))),
+            (Some(parent), None) => Some(parent.to_string()),
+            (None, Some(child)) => Some(child),
+            (None, None) => None,
+        }
     } else {
         None
     };
@@ -321,8 +324,12 @@ pub fn parse_netscape_html_bookmarks(html: &str) -> Vec<Bookmark> {
                             .chars()
                             .take(120)
                             .collect::<String>();
-                        let current_folder =
-                            folder_stack.iter().rev().find_map(|entry| entry.clone());
+                        let joined = folder_stack
+                            .iter()
+                            .filter_map(|entry| entry.as_deref())
+                            .collect::<Vec<_>>()
+                            .join("/");
+                        let current_folder = sanitize_folder(Some(&joined));
                         out.push(Bookmark {
                             url: safe_url,
                             title,
@@ -353,6 +360,19 @@ mod tests {
                 { "type": "url", "name": "BadFile", "url": "file:///C:/Windows" },
                 {
                   "type": "folder",
+                  "name": "Importado",
+                  "children": [
+                    {
+                      "type": "folder",
+                      "name": "De Google Chrome",
+                      "children": [
+                        { "type": "url", "name": "Nested", "url": "https://nested.example.com" }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "folder",
                   "name": "Godot",
                   "children": [
                     { "type": "url", "name": "Example", "url": "https://example.com" }
@@ -363,11 +383,16 @@ mod tests {
           }
         }"#;
         let list = parse_chromium_bookmarks(json).expect("valid chromium JSON");
-        assert_eq!(list.len(), 2);
+        assert_eq!(list.len(), 3);
         assert_eq!(list[0].title, "Rust");
         assert_eq!(list[0].folder, None);
-        assert_eq!(list[1].url, "https://example.com/");
-        assert_eq!(list[1].folder.as_deref(), Some("Godot"));
+        assert_eq!(list[1].url, "https://nested.example.com/");
+        assert_eq!(
+            list[1].folder.as_deref(),
+            Some("Importado/De Google Chrome")
+        );
+        assert_eq!(list[2].url, "https://example.com/");
+        assert_eq!(list[2].folder.as_deref(), Some("Godot"));
     }
 
     #[test]
@@ -376,10 +401,13 @@ mod tests {
           <DL><p>
             <DT><H3>Bookmarks Menu</H3>
             <DL><p>
-              <DT><H3>Firefox Folder</H3>
+              <DT><H3>Parent</H3>
               <DL><p>
-                <DT><A HREF="https://example.com/">Example</A>
-                <DT><A HREF="javascript:void(0)">Skip</A>
+                <DT><H3>Child</H3>
+                <DL><p>
+                  <DT><A HREF="https://example.com/">Example</A>
+                  <DT><A HREF="javascript:void(0)">Skip</A>
+                </DL><p>
               </DL><p>
               <DT><a href="http://localhost:3000/app">Local App</a>
             </DL><p>
@@ -388,7 +416,7 @@ mod tests {
         let list = parse_netscape_html_bookmarks(html);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].title, "Example");
-        assert_eq!(list[0].folder.as_deref(), Some("Firefox Folder"));
+        assert_eq!(list[0].folder.as_deref(), Some("Parent/Child"));
         assert_eq!(list[1].title, "Local App");
         assert_eq!(list[1].folder, None);
     }

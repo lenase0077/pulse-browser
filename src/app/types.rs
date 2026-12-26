@@ -21,6 +21,7 @@ pub(super) enum PanelMode {
     Closed,
     Compact,
     Open,
+    Menu,
 }
 
 /// Native-owned right-side slide-in drawer panel (Top layout mode).
@@ -94,6 +95,8 @@ pub(super) struct Command {
 #[derive(Deserialize)]
 pub(super) struct BookmarkTarget {
     pub(super) url: String,
+    #[serde(default)]
+    pub(super) new_tab: bool,
 }
 
 #[derive(Serialize)]

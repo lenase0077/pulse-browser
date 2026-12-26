@@ -601,6 +601,7 @@ impl App {
             "panel.set" => match value {
                 "open" => self.set_panel_mode(PanelMode::Open),
                 "compact" => self.set_panel_mode(PanelMode::Compact),
+                "menu" => self.set_panel_mode(PanelMode::Menu),
                 "closed" => self.set_panel_mode(PanelMode::Closed),
                 _ => {}
             },

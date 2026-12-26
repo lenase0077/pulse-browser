@@ -109,8 +109,12 @@ const all = {};
 const ids = [
   'tab-items', 'new-tab', 'address-form', 'address', 'status',
   'bookmarks-button', 'bookmarks-panel', 'bookmarks-close',
-  'bookmark-add', 'bookmark-remove', 'bookmarks-list',
+  'bookmark-add', 'bookmark-remove', 'bookmarks-list', 'bookmarks-overflow-btn',
   'bookmarks-empty', 'bookmarks-error',
+  'bookmark-menu-panel', 'bookmark-menu-card', 'bookmark-menu-header',
+  'bookmark-menu-back', 'bookmark-menu-title', 'bookmark-menu-count',
+  'bookmark-menu-close', 'bookmark-menu-search', 'bookmark-menu-list',
+  'bookmark-menu-empty',
   'history-button', 'history-panel', 'history-close', 'history-clear',
   'history-toggle', 'history-list', 'history-empty', 'history-error',
   'history-safety', 'history-safety-panel',
@@ -143,7 +147,7 @@ const ids = [
   'titlebar-drag', 'win-minimize', 'win-maximize', 'win-close'
 ];
 for (const id of ids) {
-  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'shortcut-add-url' || id === 'shortcut-add-title' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id === 'password-autosave-toggle' || id.startsWith('perm-')
+  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-menu-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'shortcut-add-url' || id === 'shortcut-add-title' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id === 'password-autosave-toggle' || id.startsWith('perm-')
     ? 'input'
     : id === 'address-form' || id === 'shortcut-add-form' ? 'form'
     : id === 'sleep-select' || id === 'search-engine-select' || id === 'tracking-select' ? 'select'
@@ -151,13 +155,16 @@ for (const id of ids) {
   all[id] = new El(tag, id);
   body.append(all[id]);
 }
-for (const id of ['bookmarks-panel', 'bookmark-save-panel', 'shortcut-add-panel', 'permission-prompt-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
+for (const id of ['bookmarks-panel', 'bookmark-menu-panel', 'bookmark-save-panel', 'shortcut-add-panel', 'permission-prompt-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
   all[id].hidden = true;
   if (id === 'command-panel') all['command-trigger'].setAttribute('aria-expanded', 'false');
-  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-save-panel' && id !== 'shortcut-add-panel' && id !== 'permission-prompt-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
+  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-menu-panel' && id !== 'bookmark-save-panel' && id !== 'shortcut-add-panel' && id !== 'permission-prompt-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
     all[id.replace('-panel', '-button')].setAttribute('aria-expanded', 'false');
   }
 }
+all['bookmark-menu-panel'].append(all['bookmark-menu-card']);
+all['bookmark-menu-card'].append(all['bookmark-menu-header'], all['bookmark-menu-search'], all['bookmark-menu-list'], all['bookmark-menu-empty']);
+all['bookmark-menu-header'].append(all['bookmark-menu-back'], all['bookmark-menu-title'], all['bookmark-menu-count'], all['bookmark-menu-close']);
 for (const id of ['bookmark-save-label', 'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions', 'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close']) all['bookmark-save-panel'].append(all[id]);
 for (const id of ['shortcut-add-form', 'shortcut-add-url', 'shortcut-add-title', 'shortcut-add-confirm', 'shortcut-add-close']) all['shortcut-add-panel'].append(all[id]);
 for (const id of ['find-input', 'find-counts', 'find-prev', 'find-next', 'find-close']) all['find-panel'].append(all[id]);
@@ -857,5 +864,32 @@ assert.deepStrictEqual(
   { action: 'downloads.allow_global', value: 'https://example.com/model.glb' },
   'Allow downloads sends downloads.allow_global with URL'
 );
+
+// Opera GX-style bookmarks bar & nested folder dropdown verification.
+window.setBookmarks([
+  { url: 'https://root.example.com/', title: 'Root Link' },
+  { url: 'https://imp.example.com/', title: 'Top Imported', folder: 'Importado' },
+  { url: 'https://chrome.example.com/', title: 'Chrome Site', folder: 'Importado/De Google Chrome' },
+  { url: 'https://ff.example.com/', title: 'Firefox Site', folder: 'Importado/Mozilla Firefox' }
+]);
+const rootFolderChips = all['bookmarks-list'].querySelectorAll('.bookmark-folder-chip');
+assert.strictEqual(rootFolderChips.length, 1, 'root bar renders single Importado folder chip');
+assert.strictEqual(rootFolderChips[0].dataset.folderName, 'Importado', 'folder chip matches root folder name');
+rootFolderChips[0].dispatch('click');
+assert.strictEqual(all['bookmark-menu-panel'].hidden, false, 'clicking folder opens bookmark-menu-panel');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'menu' }, 'folder dropdown requests menu panel mode');
+assert.strictEqual(all['bookmarks-list'].querySelectorAll('.bookmark-folder-chip').length, 1, 'root bookmarks bar stays intact when folder opens');
+assert.strictEqual(all['bookmark-menu-title'].textContent, 'Importado', 'dropdown shows root folder title');
+assert.strictEqual(all['bookmark-menu-back'].hidden, true, 'back button hidden at root folder');
+const subFolderBtn = all['bookmark-menu-list'].querySelectorAll('.bm-dropdown-main')[0];
+assert.strictEqual(subFolderBtn.getAttribute('aria-label'), 'Open folder De Google Chrome', 'nested subfolder appears in dropdown');
+subFolderBtn.dispatch('click');
+assert.strictEqual(all['bookmark-menu-title'].textContent, 'De Google Chrome', 'drilling down updates dropdown title');
+assert.strictEqual(all['bookmark-menu-back'].hidden, false, 'back button visible inside nested folder');
+all['bookmark-menu-back'].dispatch('click');
+assert.strictEqual(all['bookmark-menu-title'].textContent, 'Importado', 'back button returns to parent folder');
+key({ key: 'Escape' });
+assert.strictEqual(all['bookmark-menu-panel'].hidden, true, 'Escape closes bookmark dropdown');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'closed' }, 'Escape sends panel.set closed');
 
 console.log('PASS: panel exclusivity, IPC transitions, ARIA, Escape and focus');
