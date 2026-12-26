@@ -62,8 +62,8 @@ use self::storage::{
     load_startup_site_permissions,
 };
 use self::types::{
-    BrowserEvent, DownloadRecord, DrawerPanel, HOME, ImporterOption, PanelMode, WorkspaceId,
-    parse_launch_options,
+    BookmarkMenuOpenCommand, BrowserEvent, DownloadRecord, DrawerPanel, HOME, ImporterOption,
+    PanelMode, WorkspaceId, parse_launch_options,
 };
 
 struct App {
@@ -77,6 +77,18 @@ struct App {
     /// Full-width custom titlebar webview shown only in Sidebar layout (`pulse://localhost/titlebar`).
     titlebar: Option<WebView>,
     titlebar_ready: bool,
+    /// Native floating owned popup window for Top-mode bookmarks dropdowns (`pulse://localhost/bookmark-menu`).
+    bookmark_menu_window: Option<Window>,
+    bookmark_menu_webview: Option<WebView>,
+    bookmark_menu_ready: bool,
+    bookmark_menu_open: bool,
+    bookmark_menu_anchor_left: f64,
+    bookmark_menu_align_right: bool,
+    bookmark_menu_height: u32,
+    bookmark_menu_last_key: Option<String>,
+    bookmark_menu_closed_at: Option<Instant>,
+    pending_bookmark_menu_open: Option<BookmarkMenuOpenCommand>,
+    pending_bookmark_menu_script: Option<String>,
     pending_customize_tab: Option<&'static str>,
     settings_webview: Option<WebView>,
     settings_open: bool,
@@ -356,6 +368,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         drawer_panel: DrawerPanel::None,
         titlebar: None,
         titlebar_ready: false,
+        bookmark_menu_window: None,
+        bookmark_menu_webview: None,
+        bookmark_menu_ready: false,
+        bookmark_menu_open: false,
+        bookmark_menu_anchor_left: 8.0,
+        bookmark_menu_align_right: false,
+        bookmark_menu_height: 240,
+        bookmark_menu_last_key: None,
+        bookmark_menu_closed_at: None,
+        pending_bookmark_menu_open: None,
+        pending_bookmark_menu_script: None,
         pending_customize_tab: None,
         settings_webview: None,
         settings_open: false,

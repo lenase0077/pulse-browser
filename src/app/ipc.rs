@@ -31,8 +31,9 @@ use super::security::{
     push_closed_tab,
 };
 use super::types::{
-    BookmarkEditCommand, BrowserEvent, Command, DrawerPanel, HOME, PanelMode,
-    PermissionPromptResponse, SitePermissionCommand, WorkspaceId, ZOOM_STEP,
+    BookmarkEditCommand, BookmarkMenuOpenCommand, BookmarkMenuResizeCommand, BrowserEvent, Command,
+    DrawerPanel, HOME, PanelMode, PermissionPromptResponse, SitePermissionCommand, WorkspaceId,
+    ZOOM_STEP,
 };
 
 /// Parses a strict boolean string flag from trusted chrome IPC.
@@ -849,7 +850,27 @@ impl App {
             "bookmark.add" => self.add_bookmark(value),
             "shortcut.add" => self.add_shortcut(value),
             "bookmark.remove" => self.remove_bookmark(value),
-            "bookmark.open" => self.open_bookmark(value),
+            "bookmark.open" => {
+                let opens_new_tab = serde_json::from_str::<super::types::BookmarkTarget>(value)
+                    .is_ok_and(|t| t.new_tab);
+                self.open_bookmark(value);
+                if !opens_new_tab {
+                    self.close_bookmark_menu(false);
+                }
+            }
+            "bookmark_menu.open" => {
+                if let Ok(req) = serde_json::from_str::<BookmarkMenuOpenCommand>(value) {
+                    self.pending_bookmark_menu_open = Some(req);
+                }
+            }
+            "bookmark_menu.resize" => {
+                if let Ok(req) = serde_json::from_str::<BookmarkMenuResizeCommand>(value) {
+                    self.resize_bookmark_menu(req.height);
+                }
+            }
+            "bookmark_menu.close" => {
+                self.close_bookmark_menu(value == "refocus");
+            }
             // Opt-in history. trusted chrome only; `permissions_ready` above.
             // `history.set_enabled` closed true/false. `history.open/remove`
             // opaque numeric id validated against native list. No raw URL.

@@ -151,6 +151,11 @@ impl App {
         {
             let _ = titlebar.evaluate_script(&script);
         }
+        if self.bookmark_menu_ready
+            && let Some(popup) = &self.bookmark_menu_webview
+        {
+            let _ = popup.evaluate_script(&script);
+        }
     }
 
     pub(super) fn push_performance(&self) {
@@ -365,6 +370,11 @@ impl App {
         {
             let _ = titlebar.evaluate_script(&script);
         }
+        if self.bookmark_menu_ready
+            && let Some(popup) = &self.bookmark_menu_webview
+        {
+            let _ = popup.evaluate_script(&script);
+        }
     }
 
     pub(super) fn focus_active_page(&self) {
@@ -424,10 +434,16 @@ impl App {
         let bookmarked = self.bookmarks.contains_url(self.tabs.active_url());
         let error = serde_json::to_string(self.bookmarks_error.as_deref().unwrap_or(""))
             .unwrap_or_else(|_| "\"Bookmarks error\"".to_string());
-        self.eval_chrome_and_drawer(&format!(
+        let script = format!(
             "window.setBookmarks?.({json}); window.setBookmarked?.({bookmarked}); window.setBookmarksWritable?.({}); window.setBookmarksError?.({error});",
             self.bookmarks_writable
-        ));
+        );
+        self.eval_chrome_and_drawer(&script);
+        if self.bookmark_menu_ready
+            && let Some(popup) = &self.bookmark_menu_webview
+        {
+            let _ = popup.evaluate_script(&script);
+        }
     }
 
     pub(super) fn set_bookmarks_status(&self, message: &str) {
@@ -489,7 +505,8 @@ impl App {
         let _ = chrome.evaluate_script(&format!("window.setStatus?.({json})"));
     }
 
-    pub(super) fn dismiss_transient_chrome_panels(&self) {
+    pub(super) fn dismiss_transient_chrome_panels(&mut self) {
+        self.close_bookmark_menu(false);
         if let Some(chrome) = &self.chrome {
             let _ = chrome.evaluate_script("window.dismissTransientPanels?.()");
         }

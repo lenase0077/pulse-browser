@@ -1,14 +1,20 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use pulse_browser::preferences::LayoutMode;
 use pulse_browser::tabs::TabId;
+use winit::event_loop::ActiveEventLoop;
+#[cfg(windows)]
+use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+#[cfg(windows)]
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Fullscreen, Window};
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
 use wry::{
     NewWindowResponse, PageLoadEvent, PermissionResponse, Rect, WebView, WebViewBuilder,
-    dpi::{LogicalPosition, LogicalSize},
+    dpi::{LogicalPosition, LogicalSize, PhysicalPosition},
     http::{
         Response,
         header::{CONTENT_TYPE, HeaderName},
@@ -45,7 +51,8 @@ use crate::zoom_webview;
 
 use super::App;
 use super::layout::{
-    chrome_bounds, drawer_bounds, effective_drawer_width, page_bounds, titlebar_bounds,
+    BOOKMARKS_BAR_HEIGHT, TOOLBAR_HEIGHT, chrome_bounds, drawer_bounds, effective_drawer_width,
+    page_bounds, titlebar_bounds,
 };
 use super::security::{
     classify_new_window_request, is_allowed_download_url, is_allowed_page_url, is_chrome_origin,
@@ -53,8 +60,9 @@ use super::security::{
     sanitize_download_filename, unique_download_path,
 };
 use super::types::{
-    BrowserEvent, CHROME_DRAWER_URL, CHROME_SETTINGS_URL, CHROME_TITLEBAR_URL, CHROME_URL,
-    DrawerPanel, MAX_IPC_BYTES, PanelMode, START_PAGE_URL,
+    BookmarkMenuOpenCommand, BrowserEvent, CHROME_BOOKMARK_MENU_URL, CHROME_DRAWER_URL,
+    CHROME_SETTINGS_URL, CHROME_TITLEBAR_URL, CHROME_URL, DrawerPanel, MAX_IPC_BYTES, PanelMode,
+    START_PAGE_URL,
 };
 
 fn load_chrome_html(#[cfg(debug_assertions)] dev_ui: &Option<dev_ui::DevUiPaths>) -> Vec<u8> {
@@ -1108,6 +1116,193 @@ impl App {
                 && let Err(error) = page.reload()
             {
                 eprintln!("Start page theme reload failed: {error}");
+            }
+        }
+    }
+
+    /// Opens or updates the native floating bookmarks dropdown popup anchored
+    /// directly below the bookmarks bar so it floats ON TOP of page content.
+    pub(super) fn open_bookmark_menu(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        req: BookmarkMenuOpenCommand,
+    ) {
+        let key = format!("{}:{}", req.mode, req.path);
+        if self.bookmark_menu_open && self.bookmark_menu_last_key.as_deref() == Some(key.as_str()) {
+            self.close_bookmark_menu(false);
+            return;
+        }
+        if !self.bookmark_menu_open
+            && self.bookmark_menu_last_key.as_deref() == Some(key.as_str())
+            && self
+                .bookmark_menu_closed_at
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(250))
+        {
+            self.bookmark_menu_last_key = None;
+            return;
+        }
+
+        if self.bookmark_menu_window.is_none() || self.bookmark_menu_webview.is_none() {
+            #[cfg(windows)]
+            let owner_hwnd = self.window.as_ref().and_then(|w| {
+                w.window_handle().ok().and_then(|h| match h.as_raw() {
+                    RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+                    _ => None,
+                })
+            });
+
+            let attrs = Window::default_attributes()
+                .with_title("Pulse Bookmarks Menu")
+                .with_decorations(false)
+                .with_resizable(false)
+                .with_visible(false)
+                .with_inner_size(LogicalSize::new(300, 240));
+            #[cfg(windows)]
+            let attrs = {
+                let mut a = attrs
+                    .with_skip_taskbar(true)
+                    .with_undecorated_shadow(true)
+                    .with_corner_preference(CornerPreference::RoundSmall);
+                if let Some(hwnd) = owner_hwnd {
+                    a = a.with_owner_window(hwnd);
+                }
+                a
+            };
+            let popup_window = match event_loop.create_window(attrs) {
+                Ok(w) => w,
+                Err(error) => {
+                    eprintln!("Could not create bookmarks popup window: {error}");
+                    return;
+                }
+            };
+
+            let proxy = self.proxy.clone();
+            let load_proxy = self.proxy.clone();
+            #[cfg(debug_assertions)]
+            let dev_ui = self.dev_ui.clone();
+            let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+                .with_custom_protocol("pulse".into(), move |_id, _request| {
+                    let body = load_chrome_html(
+                        #[cfg(debug_assertions)]
+                        &dev_ui,
+                    );
+                    Response::builder()
+                        .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                        .header(HeaderName::from_static("cache-control"), "no-store")
+                        .body(body.into())
+                        .expect("static response is valid")
+                })
+                .with_url(CHROME_BOOKMARK_MENU_URL)
+                .with_download_started_handler(|_url, _path| false)
+                .with_permission_handler(|_kind| PermissionResponse::Deny)
+                .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+                .with_ipc_handler(move |request| {
+                    if !is_chrome_origin(&request.uri().to_string()) {
+                        return;
+                    }
+                    if request.body().len() > MAX_IPC_BYTES {
+                        return;
+                    }
+                    let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+                })
+                .with_navigation_handler(|url| is_chrome_url(&url))
+                .with_on_page_load_handler(move |event, _url| {
+                    if matches!(event, PageLoadEvent::Finished) {
+                        let _ = load_proxy.send_event(BrowserEvent::BookmarkMenuReady);
+                    }
+                });
+            #[cfg(windows)]
+            let builder = builder
+                .with_browser_accelerator_keys(false)
+                .with_browser_extensions_enabled(true);
+
+            let popup_webview = match builder.build(&popup_window) {
+                Ok(wv) => wv,
+                Err(error) => {
+                    eprintln!("Could not create bookmarks popup webview: {error}");
+                    return;
+                }
+            };
+
+            self.bookmark_menu_window = Some(popup_window);
+            self.bookmark_menu_webview = Some(popup_webview);
+            self.bookmark_menu_ready = false;
+        }
+
+        self.bookmark_menu_anchor_left = req.anchor_left;
+        self.bookmark_menu_align_right = req.align_right;
+        self.bookmark_menu_height = req.height.clamp(68, 440);
+        self.bookmark_menu_last_key = Some(key);
+        self.bookmark_menu_open = true;
+
+        let payload = serde_json::json!({
+            "mode": req.mode,
+            "path": req.path,
+            "overflow_folders": req.overflow_folders,
+            "overflow_urls": req.overflow_urls,
+        });
+        let script = format!("window.openBookmarkMenuPayload?.({payload})");
+        self.position_bookmark_menu();
+
+        if self.bookmark_menu_ready {
+            if let Some(wv) = &self.bookmark_menu_webview {
+                let _ = wv.evaluate_script(&script);
+            }
+            if let Some(popup) = &self.bookmark_menu_window {
+                popup.set_visible(true);
+                popup.focus_window();
+            }
+        } else {
+            self.pending_bookmark_menu_script = Some(script);
+        }
+    }
+
+    pub(super) fn position_bookmark_menu(&self) {
+        let (Some(main), Some(popup)) = (&self.window, &self.bookmark_menu_window) else {
+            return;
+        };
+        let Ok(main_pos) = main.inner_position() else {
+            return;
+        };
+        let scale = main.scale_factor();
+        let main_size = main.inner_size().to_logical::<f64>(scale);
+        let menu_w = 300.0_f64.min((main_size.width - 16.0).max(180.0));
+        let bar_bottom = (TOOLBAR_HEIGHT + BOOKMARKS_BAR_HEIGHT) as f64;
+        let max_h = (main_size.height - bar_bottom - 16.0).clamp(120.0, 440.0);
+        let menu_h = (self.bookmark_menu_height as f64).clamp(68.0, max_h);
+        let max_x = (main_size.width - menu_w - 8.0).max(8.0);
+        let x_logical = if self.bookmark_menu_align_right {
+            max_x
+        } else {
+            self.bookmark_menu_anchor_left.clamp(8.0, max_x)
+        };
+        let y_logical = bar_bottom + 2.0;
+        popup.set_outer_position(PhysicalPosition::new(
+            main_pos.x + (x_logical * scale).round() as i32,
+            main_pos.y + (y_logical * scale).round() as i32,
+        ));
+        let _ = popup.request_inner_size(LogicalSize::new(menu_w, menu_h));
+    }
+
+    pub(super) fn resize_bookmark_menu(&mut self, height: u32) {
+        self.bookmark_menu_height = height.clamp(68, 440);
+        if self.bookmark_menu_open {
+            self.position_bookmark_menu();
+        }
+    }
+
+    pub(super) fn close_bookmark_menu(&mut self, refocus_main: bool) {
+        if let Some(popup) = &self.bookmark_menu_window {
+            popup.set_visible(false);
+        }
+        if self.bookmark_menu_open {
+            self.bookmark_menu_open = false;
+            self.bookmark_menu_closed_at = Some(Instant::now());
+            if let Some(chrome) = &self.chrome {
+                let _ = chrome.evaluate_script("window.syncBookmarkMenuClosed?.()");
+            }
+            if refocus_main && let Some(main) = &self.window {
+                main.focus_window();
             }
         }
     }

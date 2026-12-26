@@ -2619,6 +2619,37 @@
         transform: translateX(0);
       }
     }
+    body[data-surface="bookmark-menu"] {
+      background: var(--pulse-surface-2, #141722);
+      overflow: hidden;
+      height: 100vh;
+      margin: 0;
+    }
+    body[data-surface="bookmark-menu"] .drawer-resizer,
+    body[data-surface="bookmark-menu"] .sidebar-titlebar,
+    body[data-surface="bookmark-menu"] .tabstrip,
+    body[data-surface="bookmark-menu"] .toolbar,
+    body[data-surface="bookmark-menu"] .panel:not(#bookmark-menu-panel) {
+      display: none !important;
+    }
+    body[data-surface="bookmark-menu"] #bookmark-menu-panel {
+      display: flex !important;
+      position: static;
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      background: transparent;
+    }
+    body[data-surface="bookmark-menu"] .bm-dropdown-card {
+      width: 100%;
+      max-width: 100%;
+      height: 100%;
+      max-height: 100%;
+      margin: 0 !important;
+      border-radius: 0;
+      border: 1px solid var(--pulse-border-strong, rgba(255, 255, 255, 0.14));
+      box-shadow: none;
+    }
     body[data-surface="titlebar"] {
       display: flex;
       flex-direction: row;
@@ -3344,8 +3375,15 @@
 
       const isDrawerSurface = Boolean(window.location && window.location.pathname === '/drawer');
       const isTitlebarSurface = Boolean(window.location && window.location.pathname === '/titlebar');
+      const isBookmarkMenuSurface = Boolean(window.location && window.location.pathname === '/bookmark-menu');
       if (document.body && document.body.dataset) {
-        document.body.dataset.surface = isDrawerSurface ? 'drawer' : isTitlebarSurface ? 'titlebar' : 'chrome';
+        document.body.dataset.surface = isDrawerSurface
+          ? 'drawer'
+          : isTitlebarSurface
+            ? 'titlebar'
+            : isBookmarkMenuSurface
+              ? 'bookmark-menu'
+              : 'chrome';
       }
 
       const tabItems = document.getElementById('tab-items');
@@ -4160,6 +4198,7 @@
         alignRight: false
       };
       let bookmarkMenuEditingUrl = '';
+      let floatingBookmarkMenuActive = { mode: '', rootFolder: '' };
       let barEntries = [];
       let overflowedBookmarkEntries = [];
       let bookmarkTree = { name: '', path: '', folders: new Map(), bookmarks: [] };
@@ -4230,9 +4269,12 @@
       };
 
       const syncActiveBookmarkTriggers = () => {
-        const activeRoot = openPanel === 'bookmark-menu' && bookmarkMenuState.mode === 'folder' && !bookmarkMenuState.fromOverflow
-          ? bookmarkMenuState.rootFolder
-          : '';
+        const useFloating = !isBookmarkMenuSurface && currentPrefs.layout !== 'sidebar';
+        const activeRoot = useFloating
+          ? (floatingBookmarkMenuActive.mode === 'folder' ? floatingBookmarkMenuActive.rootFolder : '')
+          : (openPanel === 'bookmark-menu' && bookmarkMenuState.mode === 'folder' && !bookmarkMenuState.fromOverflow
+              ? bookmarkMenuState.rootFolder
+              : '');
         if (bookmarksList && typeof bookmarksList.querySelectorAll === 'function') {
           for (const chip of bookmarksList.querySelectorAll('.bookmark-folder-chip')) {
             const isActive = Boolean(activeRoot && chip.dataset && chip.dataset.folderName === activeRoot);
@@ -4245,12 +4287,61 @@
           }
         }
         if (bookmarksOverflowBtn) {
-          const ovActive = openPanel === 'bookmark-menu' && (bookmarkMenuState.mode === 'overflow' || bookmarkMenuState.fromOverflow);
+          const ovActive = useFloating
+            ? floatingBookmarkMenuActive.mode === 'overflow'
+            : (openPanel === 'bookmark-menu' && (bookmarkMenuState.mode === 'overflow' || bookmarkMenuState.fromOverflow));
           if (bookmarksOverflowBtn.classList && typeof bookmarksOverflowBtn.classList.toggle === 'function') {
             bookmarksOverflowBtn.classList.toggle('is-active', ovActive);
           }
           bookmarksOverflowBtn.setAttribute('aria-expanded', String(ovActive));
         }
+      };
+
+      const requestFloatingBookmarkMenuResize = () => {
+        if (!isBookmarkMenuSurface) return;
+        const apply = () => {
+          const headerH = (bookmarkMenuHeader && bookmarkMenuHeader.offsetHeight) ? bookmarkMenuHeader.offsetHeight : 38;
+          const searchH = (bookmarkMenuSearch && !bookmarkMenuSearch.hidden && bookmarkMenuSearch.offsetHeight)
+            ? (bookmarkMenuSearch.offsetHeight + 8)
+            : 0;
+          const listH = (bookmarkMenuList && bookmarkMenuList.scrollHeight)
+            ? bookmarkMenuList.scrollHeight
+            : 0;
+          const emptyH = (bookmarkMenuEmpty && !bookmarkMenuEmpty.hidden) ? 48 : 0;
+          const needed = Math.max(68, Math.min(440, headerH + searchH + Math.max(listH, emptyH) + 12));
+          send('bookmark_menu.resize', JSON.stringify({ height: Math.round(needed) }));
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(apply);
+        else apply();
+      };
+
+      window.syncBookmarkMenuClosed = () => {
+        floatingBookmarkMenuActive = { mode: '', rootFolder: '' };
+        syncActiveBookmarkTriggers();
+      };
+
+      window.openBookmarkMenuPayload = payload => {
+        if (!payload || typeof payload !== 'object') return;
+        bookmarkMenuState.mode = payload.mode === 'overflow' ? 'overflow' : 'folder';
+        bookmarkMenuState.path = typeof payload.path === 'string' ? payload.path : '';
+        bookmarkMenuState.rootFolder = bookmarkMenuState.path.split('/')[0] || '';
+        bookmarkMenuState.fromOverflow = false;
+        bookmarkMenuState.query = '';
+        bookmarkMenuEditingUrl = '';
+        if (bookmarkMenuState.mode === 'overflow') {
+          const rebuilt = [];
+          const ovFolders = Array.isArray(payload.overflow_folders) ? payload.overflow_folders : [];
+          for (const fname of ovFolders) {
+            rebuilt.push({ kind: 'folder', name: fname });
+          }
+          const ovUrls = new Set(Array.isArray(payload.overflow_urls) ? payload.overflow_urls : []);
+          for (const item of bookmarkTree.bookmarks) {
+            if (item && ovUrls.has(item.url)) rebuilt.push({ kind: 'bookmark', item });
+          }
+          overflowedBookmarkEntries = rebuilt;
+        }
+        renderBookmarkMenu();
+        requestFloatingBookmarkMenuResize();
       };
 
       const positionBookmarkMenuCard = () => {
@@ -4411,7 +4502,10 @@
           btn.addEventListener('click', event => {
             const openInNewTab = Boolean(event && (event.ctrlKey || event.metaKey));
             openBookmarkUrl(itemUrl, openInNewTab);
-            if (!openInNewTab) setOpenPanel('');
+            if (!openInNewTab) {
+              if (isBookmarkMenuSurface) send('bookmark_menu.close', '');
+              else setOpenPanel('');
+            }
           });
           btn.addEventListener('auxclick', event => {
             if (event && event.button === 1) {
@@ -4472,9 +4566,37 @@
         }
         positionBookmarkMenuCard();
         syncActiveBookmarkTriggers();
+        requestFloatingBookmarkMenuResize();
+      };
+
+      const estimateMenuHeight = count => {
+        const searchExtra = count > 12 ? 34 : 0;
+        const rowsH = Math.max(1, count) * 30;
+        return Math.max(68, Math.min(440, 48 + searchExtra + rowsH));
       };
 
       const openFolderMenu = (folderName, anchorEl) => {
+        if (!isBookmarkMenuSurface && currentPrefs.layout !== 'sidebar') {
+          if (floatingBookmarkMenuActive.mode === 'folder' && floatingBookmarkMenuActive.rootFolder === folderName) {
+            floatingBookmarkMenuActive = { mode: '', rootFolder: '' };
+            syncActiveBookmarkTriggers();
+            send('bookmark_menu.close', '');
+            return;
+          }
+          const rect = anchorEl && typeof anchorEl.getBoundingClientRect === 'function' ? anchorEl.getBoundingClientRect() : null;
+          const node = bookmarkTree.folders.get(folderName);
+          const count = node ? (node.folders.size + node.bookmarks.length) : 4;
+          floatingBookmarkMenuActive = { mode: 'folder', rootFolder: folderName };
+          syncActiveBookmarkTriggers();
+          send('bookmark_menu.open', JSON.stringify({
+            mode: 'folder',
+            path: folderName,
+            anchor_left: rect ? rect.left : 8,
+            align_right: false,
+            height: estimateMenuHeight(count)
+          }));
+          return;
+        }
         if (openPanel === 'bookmark-menu' && bookmarkMenuState.mode === 'folder' && !bookmarkMenuState.fromOverflow && bookmarkMenuState.rootFolder === folderName) {
           setOpenPanel('');
           return;
@@ -4494,6 +4616,28 @@
       };
 
       const openOverflowMenu = () => {
+        if (!isBookmarkMenuSurface && currentPrefs.layout !== 'sidebar') {
+          if (floatingBookmarkMenuActive.mode === 'overflow') {
+            floatingBookmarkMenuActive = { mode: '', rootFolder: '' };
+            syncActiveBookmarkTriggers();
+            send('bookmark_menu.close', '');
+            return;
+          }
+          const overflowFolders = overflowedBookmarkEntries.filter(e => e.kind === 'folder').map(e => e.name);
+          const overflowUrls = overflowedBookmarkEntries.filter(e => e.kind === 'bookmark' && e.item).map(e => e.item.url);
+          floatingBookmarkMenuActive = { mode: 'overflow', rootFolder: '' };
+          syncActiveBookmarkTriggers();
+          send('bookmark_menu.open', JSON.stringify({
+            mode: 'overflow',
+            path: '',
+            anchor_left: 0,
+            align_right: true,
+            overflow_folders: overflowFolders,
+            overflow_urls: overflowUrls,
+            height: estimateMenuHeight(overflowedBookmarkEntries.length)
+          }));
+          return;
+        }
         if (openPanel === 'bookmark-menu' && (bookmarkMenuState.mode === 'overflow' || bookmarkMenuState.fromOverflow)) {
           setOpenPanel('');
           return;
@@ -4560,7 +4704,10 @@
         });
       }
       if (bookmarkMenuClose) {
-        bookmarkMenuClose.addEventListener('click', () => setOpenPanel(''));
+        bookmarkMenuClose.addEventListener('click', () => {
+          if (isBookmarkMenuSurface) send('bookmark_menu.close', 'refocus');
+          else setOpenPanel('');
+        });
       }
       if (bookmarkMenuSearch) {
         bookmarkMenuSearch.addEventListener('input', () => {
@@ -4745,7 +4892,7 @@
         } else {
           updateBookmarksOverflow();
         }
-        if (openPanel === 'bookmark-menu') {
+        if (openPanel === 'bookmark-menu' || (isBookmarkMenuSurface && bookmarkMenuState.mode)) {
           renderBookmarkMenu();
         }
         renderBookmarksManager();
@@ -6256,6 +6403,12 @@
               send('zoom.reset', '');
               return;
           }
+        }
+
+        if (event.key === 'Escape' && isBookmarkMenuSurface) {
+          event.preventDefault();
+          send('bookmark_menu.close', 'refocus');
+          return;
         }
 
         if (event.key === 'Escape' && isDrawerSurface) {

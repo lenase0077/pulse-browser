@@ -65,6 +65,7 @@ pub(super) const CHROME_URL: &str = "pulse://localhost/";
 pub(super) const CHROME_DRAWER_URL: &str = "pulse://localhost/drawer";
 pub(super) const CHROME_SETTINGS_URL: &str = "pulse://localhost/settings";
 pub(super) const CHROME_TITLEBAR_URL: &str = "pulse://localhost/titlebar";
+pub(super) const CHROME_BOOKMARK_MENU_URL: &str = "pulse://localhost/bookmark-menu";
 /// Upper bound for one IPC body. Chrome commands are tiny; anything larger is
 /// not a legitimate request.
 pub(super) const MAX_IPC_BYTES: usize = 4096;
@@ -97,6 +98,28 @@ pub(super) struct BookmarkTarget {
     pub(super) url: String,
     #[serde(default)]
     pub(super) new_tab: bool,
+}
+
+#[derive(Clone, Deserialize)]
+pub(super) struct BookmarkMenuOpenCommand {
+    pub(super) mode: String,
+    #[serde(default)]
+    pub(super) path: String,
+    #[serde(default)]
+    pub(super) anchor_left: f64,
+    #[serde(default)]
+    pub(super) align_right: bool,
+    #[serde(default)]
+    pub(super) overflow_folders: Vec<String>,
+    #[serde(default)]
+    pub(super) overflow_urls: Vec<String>,
+    #[serde(default)]
+    pub(super) height: u32,
+}
+
+#[derive(Deserialize)]
+pub(super) struct BookmarkMenuResizeCommand {
+    pub(super) height: u32,
 }
 
 #[derive(Serialize)]
@@ -304,6 +327,7 @@ pub(super) enum BrowserEvent {
     },
     PermissionsChecked(Result<(), String>),
     PermissionsTimedOut,
+    BookmarkMenuReady,
     /// `navigation::` observer. `apply_navigation` does NOT prove success.
     /// History uses only `IsSuccess` + `NavigationStarting` + `navigation_id`.
     #[cfg(windows)]

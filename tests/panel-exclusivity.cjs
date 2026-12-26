@@ -872,12 +872,27 @@ window.setBookmarks([
   { url: 'https://chrome.example.com/', title: 'Chrome Site', folder: 'Importado/De Google Chrome' },
   { url: 'https://ff.example.com/', title: 'Firefox Site', folder: 'Importado/Mozilla Firefox' }
 ]);
+// 1. Top mode uses native floating popup (`bookmark_menu.open`), never expanding chrome with panel.set 'menu'.
+window.setPreferences({ preset: 'pulse-crimson', layout: 'top', show_bookmarks_bar: true, writable: true });
+const topPanelSetCount = messages.filter(m => m.action === 'panel.set').length;
+const topFolderChips = all['bookmarks-list'].querySelectorAll('.bookmark-folder-chip');
+assert.strictEqual(topFolderChips.length, 1, 'root bar renders single Importado folder chip');
+topFolderChips[0].dispatch('click');
+assert.strictEqual(messages.filter(m => m.action === 'panel.set').length, topPanelSetCount, 'Top mode folder click must not send panel.set');
+const openMsg = messages.findLast(m => m.action === 'bookmark_menu.open');
+assert.ok(openMsg, 'Top mode folder click sends bookmark_menu.open');
+assert.strictEqual(JSON.parse(openMsg.value).path, 'Importado', 'bookmark_menu.open targets Importado');
+assert.strictEqual(all['bookmark-menu-panel'].hidden, true, 'Top mode keeps inline bookmark-menu-panel hidden');
+window.syncBookmarkMenuClosed();
+
+// 2. Sidebar mode keeps inline bookmark-menu-panel with nested drill-down.
+window.setPreferences({ preset: 'pulse-crimson', layout: 'sidebar', show_bookmarks_bar: true, writable: true });
 const rootFolderChips = all['bookmarks-list'].querySelectorAll('.bookmark-folder-chip');
 assert.strictEqual(rootFolderChips.length, 1, 'root bar renders single Importado folder chip');
 assert.strictEqual(rootFolderChips[0].dataset.folderName, 'Importado', 'folder chip matches root folder name');
 rootFolderChips[0].dispatch('click');
-assert.strictEqual(all['bookmark-menu-panel'].hidden, false, 'clicking folder opens bookmark-menu-panel');
-assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'menu' }, 'folder dropdown requests menu panel mode');
+assert.strictEqual(all['bookmark-menu-panel'].hidden, false, 'clicking folder opens bookmark-menu-panel in sidebar mode');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'menu' }, 'sidebar folder dropdown requests menu panel mode');
 assert.strictEqual(all['bookmarks-list'].querySelectorAll('.bookmark-folder-chip').length, 1, 'root bookmarks bar stays intact when folder opens');
 assert.strictEqual(all['bookmark-menu-title'].textContent, 'Importado', 'dropdown shows root folder title');
 assert.strictEqual(all['bookmark-menu-back'].hidden, true, 'back button hidden at root folder');

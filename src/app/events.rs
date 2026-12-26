@@ -150,6 +150,9 @@ impl ApplicationHandler<BrowserEvent> for App {
         match event {
             BrowserEvent::Command(body) => {
                 self.handle_command(&body);
+                if let Some(req) = self.pending_bookmark_menu_open.take() {
+                    self.open_bookmark_menu(event_loop, req);
+                }
                 if self.exit_requested {
                     self.flush_session_on_exit();
                     let clear_on_exit = self
@@ -225,6 +228,23 @@ impl ApplicationHandler<BrowserEvent> for App {
                     event_loop.exit();
                 }
             }
+            BrowserEvent::BookmarkMenuReady => {
+                self.bookmark_menu_ready = true;
+                self.push_preferences();
+                self.push_bookmarks();
+                if let Some(script) = self.pending_bookmark_menu_script.take() {
+                    if let Some(wv) = &self.bookmark_menu_webview {
+                        let _ = wv.evaluate_script(&script);
+                    }
+                    self.position_bookmark_menu();
+                    if self.bookmark_menu_open
+                        && let Some(popup) = &self.bookmark_menu_window
+                    {
+                        popup.set_visible(true);
+                        popup.focus_window();
+                    }
+                }
+            }
             #[cfg(windows)]
             BrowserEvent::NavigationCompleted(event) => {
                 // NOT `apply_navigation` / `Navigated`. `navigation::` already
@@ -268,6 +288,11 @@ impl ApplicationHandler<BrowserEvent> for App {
                         && let Err(error) = titlebar.reload()
                     {
                         eprintln!("Dev UI titlebar reload failed: {error}");
+                    }
+                    if let Some(bm_popup) = &self.bookmark_menu_webview
+                        && let Err(error) = bm_popup.reload()
+                    {
+                        eprintln!("Dev UI bookmark menu reload failed: {error}");
                     }
                 }
                 dev_ui::DevUiReload::StartPage => {
@@ -732,7 +757,28 @@ impl ApplicationHandler<BrowserEvent> for App {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        if self
+            .bookmark_menu_window
+            .as_ref()
+            .is_some_and(|w| w.id() == window_id)
+        {
+            match event {
+                WindowEvent::Focused(false) => {
+                    self.close_bookmark_menu(false);
+                }
+                WindowEvent::CloseRequested => {
+                    self.close_bookmark_menu(true);
+                }
+                _ => {}
+            }
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.flush_session_on_exit();
@@ -750,7 +796,11 @@ impl ApplicationHandler<BrowserEvent> for App {
                 #[cfg(windows)]
                 clear_middle_button_latch();
             }
+            WindowEvent::Moved(_) => {
+                self.close_bookmark_menu(false);
+            }
             WindowEvent::Resized(_) => {
+                self.close_bookmark_menu(false);
                 // `relayout` reads the window's current inner size; re-lay out
                 // chrome + every page, honoring panel state.
                 if self.window.is_some() {
