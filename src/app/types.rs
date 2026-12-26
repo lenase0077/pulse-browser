@@ -406,6 +406,9 @@ pub(super) enum BrowserEvent {
         origin: String,
         kind: SitePermission,
     },
+    /// Background bookmark favicon import/fetch batch completed.
+    #[cfg(windows)]
+    HostFaviconsBatch(std::collections::HashMap<String, String>),
     /// Background Shield filter list update completed.
     ShieldListsUpdated {
         result: Result<usize, String>,

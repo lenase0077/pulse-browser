@@ -198,6 +198,7 @@ impl ApplicationHandler<BrowserEvent> for App {
                     }
                 }
                 self.sync_visibility();
+                self.spawn_bookmark_favicon_sync();
                 if self.shield_enabled_flag.load(Ordering::Relaxed)
                     && !is_temp_test_data_dir(&self.data_directory)
                     && ShieldEngine::needs_auto_update(&self.data_directory)
@@ -600,6 +601,32 @@ impl ApplicationHandler<BrowserEvent> for App {
                     || self.drawer_panel == DrawerPanel::Bookmarks
                 {
                     self.push_bookmarks();
+                }
+            }
+            #[cfg(windows)]
+            BrowserEvent::HostFaviconsBatch(batch) => {
+                let snapshot_to_save = self.host_favicons.write().ok().and_then(|mut map| {
+                    let mut changed = false;
+                    for (host, uri) in batch {
+                        if map.len() >= MAX_HOST_FAVICONS {
+                            break;
+                        }
+                        let key = host.trim().to_ascii_lowercase();
+                        if !key.is_empty()
+                            && !map.contains_key(&key)
+                            && start_page::is_safe_png_data_uri(&uri)
+                        {
+                            map.insert(key, uri);
+                            changed = true;
+                        }
+                    }
+                    changed.then(|| map.clone())
+                });
+                if let Some(snapshot) = snapshot_to_save {
+                    let path = self.favicons_path.clone();
+                    thread::spawn(move || save_host_favicons(&path, &snapshot));
+                    self.push_bookmarks();
+                    self.reload_start_pages();
                 }
             }
             #[cfg(windows)]

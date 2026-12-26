@@ -93,11 +93,19 @@ fn read_png_stream_as_data_uri(stream: &IStream) -> Option<String> {
         }
         out.extend_from_slice(&buf[..n]);
     }
-    if out.len() < PNG_MAGIC.len() || out[..PNG_MAGIC.len()] != PNG_MAGIC {
+    png_bytes_to_data_uri(&out)
+}
+
+/// Validates PNG magic + size cap (<= 32 KiB) and encodes as a `data:image/png;base64,...` URI.
+pub(crate) fn png_bytes_to_data_uri(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < PNG_MAGIC.len()
+        || bytes.len() > MAX_FAVICON_BYTES
+        || bytes[..PNG_MAGIC.len()] != PNG_MAGIC
+    {
         return None;
     }
     let mut uri = String::from("data:image/png;base64,");
-    encode_base64_into(&out, &mut uri);
+    encode_base64_into(bytes, &mut uri);
     Some(uri)
 }
 

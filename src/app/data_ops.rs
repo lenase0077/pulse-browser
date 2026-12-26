@@ -265,6 +265,7 @@ impl App {
         }
         self.push_bookmarks();
         self.reload_start_pages();
+        self.spawn_bookmark_favicon_sync();
         if added > 0 && organized > 0 {
             self.set_bookmarks_status(&format!(
                 "Imported {added} & organized {organized} bookmark(s) from {label}"
@@ -275,6 +276,47 @@ impl App {
             self.set_bookmarks_status(&format!(
                 "Organized {organized} bookmark(s) into folders from {label}"
             ));
+        }
+    }
+
+    /// Resolves missing bookmark favicons on a background thread (local
+    /// Chromium `Favicons` DBs first, then bounded WinHTTP fallback).
+    pub(super) fn spawn_bookmark_favicon_sync(&self) {
+        #[cfg(windows)]
+        {
+            if super::security::is_temp_test_data_dir(&self.data_directory) {
+                return;
+            }
+            let existing = match self.host_favicons.read() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            if existing.len() >= super::storage::MAX_HOST_FAVICONS {
+                return;
+            }
+            let mut seen = std::collections::HashSet::new();
+            let mut missing = Vec::new();
+            for bm in self.bookmarks.as_slice() {
+                if let Ok(parsed) = url::Url::parse(&bm.url)
+                    && let Some(host) = parsed.host_str()
+                {
+                    let key = host.to_ascii_lowercase();
+                    if !existing.contains_key(&key) && seen.insert(key.clone()) {
+                        missing.push(key);
+                    }
+                }
+            }
+            drop(existing);
+            if missing.is_empty() {
+                return;
+            }
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                let found = crate::favicon_import::resolve_missing_bookmark_favicons(missing);
+                if !found.is_empty() {
+                    let _ = proxy.send_event(super::types::BrowserEvent::HostFaviconsBatch(found));
+                }
+            });
         }
     }
 

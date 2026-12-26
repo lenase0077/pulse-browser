@@ -71,8 +71,8 @@ pub(super) fn load_startup_bookmarks(path: &Path) -> (Bookmarks, bool, Option<St
     }
 }
 
-pub(super) const MAX_HOST_FAVICONS: usize = 256;
-pub(super) const MAX_FAVICONS_FILE_BYTES: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_HOST_FAVICONS: usize = 1024;
+pub(super) const MAX_FAVICONS_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Loads the non-critical persistent favicon cache (`favicons.json`).
 /// Invalid, oversized, or non-PNG entries are silently dropped.
