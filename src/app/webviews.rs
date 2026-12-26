@@ -1248,13 +1248,35 @@ impl App {
             if let Some(wv) = &self.bookmark_menu_webview {
                 let _ = wv.evaluate_script(&script);
             }
-            if let Some(popup) = &self.bookmark_menu_window {
-                popup.set_visible(true);
-                popup.focus_window();
-            }
+            self.show_bookmark_menu_window();
         } else {
             self.pending_bookmark_menu_script = Some(script);
         }
+    }
+
+    pub(super) fn show_bookmark_menu_window(&mut self) {
+        self.bookmark_menu_opened_at = Some(Instant::now());
+        if let Some(popup) = &self.bookmark_menu_window {
+            popup.set_visible(true);
+            popup.focus_window();
+        }
+        if let Some(wv) = &self.bookmark_menu_webview {
+            let _ = wv.focus();
+        }
+    }
+
+    pub(super) fn bookmark_menu_is_foreground(&self) -> bool {
+        #[cfg(windows)]
+        {
+            if let Some(popup) = &self.bookmark_menu_window
+                && let Ok(handle) = popup.window_handle()
+                && let RawWindowHandle::Win32(win32) = handle.as_raw()
+            {
+                let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+                return fg.0 as isize == win32.hwnd.get();
+            }
+        }
+        false
     }
 
     pub(super) fn position_bookmark_menu(&self) {
@@ -1297,6 +1319,7 @@ impl App {
         }
         if self.bookmark_menu_open {
             self.bookmark_menu_open = false;
+            self.bookmark_menu_opened_at = None;
             self.bookmark_menu_closed_at = Some(Instant::now());
             if let Some(chrome) = &self.chrome {
                 let _ = chrome.evaluate_script("window.syncBookmarkMenuClosed?.()");

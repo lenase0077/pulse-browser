@@ -237,11 +237,8 @@ impl ApplicationHandler<BrowserEvent> for App {
                         let _ = wv.evaluate_script(&script);
                     }
                     self.position_bookmark_menu();
-                    if self.bookmark_menu_open
-                        && let Some(popup) = &self.bookmark_menu_window
-                    {
-                        popup.set_visible(true);
-                        popup.focus_window();
+                    if self.bookmark_menu_open {
+                        self.show_bookmark_menu_window();
                     }
                 }
             }
@@ -770,7 +767,12 @@ impl ApplicationHandler<BrowserEvent> for App {
         {
             match event {
                 WindowEvent::Focused(false) => {
-                    self.close_bookmark_menu(false);
+                    let past_grace = self
+                        .bookmark_menu_opened_at
+                        .is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+                    if past_grace && !self.bookmark_menu_is_foreground() {
+                        self.close_bookmark_menu(false);
+                    }
                 }
                 WindowEvent::CloseRequested => {
                     self.close_bookmark_menu(true);
@@ -795,6 +797,13 @@ impl ApplicationHandler<BrowserEvent> for App {
             WindowEvent::Focused(true) => {
                 #[cfg(windows)]
                 clear_middle_button_latch();
+                if self.bookmark_menu_open
+                    && self
+                        .bookmark_menu_opened_at
+                        .is_some_and(|t| t.elapsed() >= Duration::from_millis(250))
+                {
+                    self.close_bookmark_menu(false);
+                }
             }
             WindowEvent::Moved(_) => {
                 self.close_bookmark_menu(false);
