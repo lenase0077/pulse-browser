@@ -126,7 +126,22 @@ impl App {
 
     fn handle_tab_command(&mut self, action: &str, value: &str) -> bool {
         match action {
-            "navigate" => self.navigate(value),
+            "navigate" => {
+                let normalized = value.trim().trim_end_matches('/').to_ascii_lowercase();
+                let internal_section = match normalized.as_str() {
+                    "pulse://bookmarks" | "pulse://bookmarks-manager" => Some("bookmarks"),
+                    "pulse://history" => Some("history"),
+                    "pulse://downloads" => Some("downloads"),
+                    "pulse://settings" => Some("appearance"),
+                    "pulse://extensions" | "pulse://mods" => Some("extensions"),
+                    _ => None,
+                };
+                if let Some(section) = internal_section {
+                    self.open_settings(Some(section));
+                } else {
+                    self.navigate(value);
+                }
+            }
             "add" => {
                 let raw = value.trim();
                 let search_engine = self
@@ -579,11 +594,15 @@ impl App {
             "settings.open" => {
                 let section = match value.trim() {
                     "appearance" => Some("appearance"),
+                    "startpage" => Some("startpage"),
                     "performance" => Some("performance"),
                     "shield" => Some("shield"),
                     "privacy" => Some("privacy"),
                     "browsing" => Some("browsing"),
                     "bookmarks" => Some("bookmarks"),
+                    "history" => Some("history"),
+                    "downloads" => Some("downloads"),
+                    "extensions" => Some("extensions"),
                     "about" => Some("about"),
                     _ => None,
                 };
@@ -856,6 +875,7 @@ impl App {
                 self.open_bookmark(value);
                 if !opens_new_tab {
                     self.close_bookmark_menu(false);
+                    self.close_settings();
                 }
             }
             "bookmark_menu.open" => {
@@ -880,7 +900,10 @@ impl App {
                 _ => self.set_history_status("History toggle must be true or false"),
             },
             "history.open" => match value.trim().parse::<u64>() {
-                Ok(id) => self.open_history(id),
+                Ok(id) => {
+                    self.open_history(id);
+                    self.close_settings();
+                }
                 Err(_) => self.set_history_status("Invalid history id"),
             },
             "history.remove" => match value.trim().parse::<u64>() {

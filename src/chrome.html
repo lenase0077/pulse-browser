@@ -3138,6 +3138,7 @@
     <div class="panel-header">
       <h2>History</h2>
       <span>
+        <button type="button" class="header-action" id="history-full-page" aria-label="Open full history manager" title="Open pulse://history">Full page</button>
         <button type="button" class="header-action" id="history-clear" aria-label="Clear all history" title="Clear all history" disabled>Clear</button>
         <button type="button" id="history-close" aria-label="Close history" title="Close history">&#10005;</button>
       </span>
@@ -3363,6 +3364,7 @@
     <div class="panel-header">
       <h2>Downloads</h2>
       <span>
+        <button type="button" class="header-action" id="downloads-full-page" aria-label="Open full downloads manager" title="Open pulse://downloads">Full page</button>
         <button type="button" class="header-action" id="downloads-clear" aria-label="Clear finished downloads" title="Clear finished downloads">Clear</button>
         <button type="button" id="downloads-close" aria-label="Close downloads" title="Close downloads">&#10005;</button>
       </span>
@@ -5062,12 +5064,17 @@
           togglePanel('bookmarks');
           return;
         }
-        const next = activeDrawer === 'bookmarks' ? '' : 'bookmarks';
         if (openPanel && !isDrawerSurface) setOpenPanel('');
-        activeDrawer = next;
-        updateDrawerButtonAria();
-        send('drawer.set', next);
+        send('settings.open', 'bookmarks');
       };
+      const historyFullPageBtn = document.getElementById('history-full-page');
+      if (historyFullPageBtn) {
+        historyFullPageBtn.addEventListener('click', () => send('settings.open', 'history'));
+      }
+      const downloadsFullPageBtn = document.getElementById('downloads-full-page');
+      if (downloadsFullPageBtn) {
+        downloadsFullPageBtn.addEventListener('click', () => send('settings.open', 'downloads'));
+      }
       if (bookmarksManageBtn) {
         bookmarksManageBtn.addEventListener('click', () => toggleBookmarksManager());
       }

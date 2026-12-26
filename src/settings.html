@@ -569,6 +569,250 @@
       .sidebar { flex: 0 0 185px; }
       .preset-grid, .stats-strip, .shortcuts-grid { grid-template-columns: 1fr; }
     }
+
+    /* Full-page internal managers (pulse://bookmarks, pulse://history, pulse://downloads) */
+    .internal-url-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      margin-left: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--pulse-text-subtle);
+      font: 500 11px/1.3 var(--pulse-font-mono);
+      vertical-align: middle;
+    }
+    .mgr-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .mgr-search {
+      flex: 1 1 240px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: var(--pulse-steel-1);
+      color: var(--pulse-text);
+      font: 13px var(--pulse-font-ui);
+      outline: none;
+    }
+    .mgr-search:focus {
+      border-color: color-mix(in srgb, var(--pulse-red) 70%, transparent);
+    }
+    .bm-mgr-grid {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 780px) {
+      .bm-mgr-grid { grid-template-columns: 1fr; }
+    }
+    .bm-mgr-tree-card {
+      padding: 8px;
+      max-height: calc(100vh - 210px);
+      overflow-y: auto;
+    }
+    .bm-mgr-tree-btn {
+      width: 100%;
+      min-height: 30px;
+      padding: 5px 8px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--pulse-text-muted);
+      font: 500 12.5px/1.25 var(--pulse-font-ui);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .bm-mgr-tree-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--pulse-text);
+    }
+    .bm-mgr-tree-btn.is-active {
+      background: color-mix(in srgb, var(--pulse-red) 18%, transparent);
+      color: var(--pulse-text);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pulse-red) 45%, transparent);
+    }
+    .bm-mgr-tree-label {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bm-mgr-tree-count {
+      flex: 0 0 auto;
+      font-size: 11px;
+      color: var(--pulse-text-subtle);
+      background: rgba(255, 255, 255, 0.06);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+    .bm-mgr-list-card {
+      padding: 0;
+      overflow: hidden;
+    }
+    .bm-mgr-pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--pulse-text-muted);
+    }
+    .bm-mgr-list {
+      list-style: none;
+      margin: 0;
+      padding: 6px;
+      max-height: calc(100vh - 260px);
+      overflow-y: auto;
+    }
+    .bm-mgr-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      transition: background 110ms ease;
+    }
+    .bm-mgr-row:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .bm-mgr-open {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      padding: 2px 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .bm-mgr-icon {
+      flex: 0 0 22px;
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font: 700 10.5px var(--pulse-font-mono);
+      color: var(--pulse-red);
+      overflow: hidden;
+    }
+    .bm-mgr-icon img {
+      width: 16px;
+      height: 16px;
+      object-fit: contain;
+      display: block;
+    }
+    .bm-mgr-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .bm-mgr-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--pulse-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bm-mgr-url {
+      font-size: 11.5px;
+      color: var(--pulse-text-subtle);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bm-mgr-folder-tag {
+      flex: 0 0 auto;
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 11px;
+      color: var(--pulse-text-subtle);
+      background: rgba(255, 255, 255, 0.06);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+    .bm-mgr-actions {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .bm-mgr-icon-btn {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--pulse-text-subtle);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .bm-mgr-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--pulse-text);
+    }
+    .bm-mgr-edit-form {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .bm-mgr-edit-form input {
+      flex: 1 1 140px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: var(--pulse-bg);
+      color: var(--pulse-text);
+      font: 12.5px var(--pulse-font-ui);
+    }
+    .mgr-empty {
+      padding: 28px 16px;
+      text-align: center;
+      color: var(--pulse-text-subtle);
+      font-size: 13px;
+    }
+    .dl-status-pill {
+      flex: 0 0 auto;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--pulse-text-muted);
+    }
+    .bm-import-compact {
+      margin-bottom: 12px;
+      padding: 10px 14px;
+    }
+    .bm-import-compact .setting-row { padding: 4px 0; }
+    .bm-import-compact .importer-buttons { margin-top: 8px; }
   </style>
 </head>
 <body data-mode="simple">
@@ -607,7 +851,15 @@
       </button>
       <button type="button" class="nav-btn" data-nav="bookmarks" role="tab" aria-selected="false">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10a1 1 0 0 1 1 1v13l-6-3.8L4 17V4a1 1 0 0 1 1-1z"/></svg>
-        <span class="simple-only">Bookmarks</span><span class="detailed-only">Bookmarks &amp; Import</span>
+        <span class="simple-only">Bookmarks</span><span class="detailed-only">Bookmarks Manager</span>
+      </button>
+      <button type="button" class="nav-btn" data-nav="history" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.8 1.6"/></svg>
+        History
+      </button>
+      <button type="button" class="nav-btn" data-nav="downloads" role="tab" aria-selected="false">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 16h12"/></svg>
+        Downloads
       </button>
       <button type="button" class="nav-btn" data-nav="extensions" role="tab" aria-selected="false">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5a1.5 1.5 0 0 1 3 0V5h3.5a1 1 0 0 1 1 1v3.2a1.5 1.5 0 0 1 0 3V15.5a1 1 0 0 1-1 1H11a1.5 1.5 0 0 1-3 0H4.5a1 1 0 0 1-1-1V12a1.5 1.5 0 0 1 0-3V6a1 1 0 0 1 1-1H8V3.5z"/></svg>
@@ -1009,30 +1261,69 @@
       </section>
 
       <section class="section" data-section="bookmarks" hidden>
-        <h2 class="section-head">Bookmarks &amp; Import</h2>
-        <p class="section-sub">Import bookmarks with folders from other browsers. Cookies and passwords are never read.</p>
-        <div class="card" data-search="import bookmarks opera gx chrome edge brave vivaldi firefox html">
+        <h2 class="section-head">Bookmarks <span class="internal-url-badge">pulse://bookmarks</span></h2>
+        <p class="section-sub">Browse nested folders, search thousands of bookmarks, edit titles/paths, or import from other browsers.</p>
+
+        <div class="card bm-import-compact" data-search="import bookmarks opera gx chrome edge brave vivaldi firefox html">
           <div class="setting-row">
             <div class="setting-info">
-              <div class="setting-title">Detected browsers</div>
-              <div class="setting-desc">Click any detected browser to import its bookmarks and folders into Pulse.</div>
+              <div class="setting-title">Import from another browser</div>
+              <div class="setting-desc">Imports validated bookmarks, nested folders, and local favicons. Cookies and passwords are never read.</div>
             </div>
+            <div class="setting-control"><button type="button" class="btn" id="import-html">Import HTML…</button></div>
           </div>
           <div class="importer-buttons" id="importer-row"></div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <div class="setting-title">Import from HTML file</div>
-              <div class="setting-desc">Works with Firefox exports or any standard Netscape bookmarks.html file.</div>
+        </div>
+
+        <div class="mgr-toolbar">
+          <input type="search" class="mgr-search" id="bm-mgr-search" placeholder="Search bookmarks by title, URL, or folder…" autocomplete="off" spellcheck="false" aria-label="Search bookmarks">
+        </div>
+
+        <div class="bm-mgr-grid">
+          <div class="card bm-mgr-tree-card" id="bm-mgr-tree" role="tree" aria-label="Bookmark folders"></div>
+          <div class="card bm-mgr-list-card">
+            <div class="bm-mgr-pane-head">
+              <span id="bm-mgr-crumb">All Bookmarks</span>
+              <span id="bm-mgr-count">0</span>
             </div>
-            <div class="setting-control"><button type="button" class="btn" id="import-html">Choose bookmarks.html…</button></div>
+            <ul class="bm-mgr-list" id="bm-mgr-list" aria-label="Bookmarks list"></ul>
+            <div class="mgr-empty" id="bm-mgr-empty" hidden>No bookmarks match this filter.</div>
           </div>
-          <div class="setting-row">
-            <div class="setting-info">
-              <div class="setting-title">Bookmarks Manager</div>
-              <div class="setting-desc">Search, filter by folder, edit, or remove saved bookmarks.</div>
-            </div>
-            <div class="setting-control"><button type="button" class="btn btn-accent" id="open-bookmarks-manager">Open Manager</button></div>
+        </div>
+      </section>
+
+      <section class="section" data-section="history" hidden>
+        <h2 class="section-head">History <span class="internal-url-badge">pulse://history</span></h2>
+        <p class="section-sub">Search or manage your browsing history. History recording is optional and never active in private tabs.</p>
+        <div class="mgr-toolbar">
+          <input type="search" class="mgr-search" id="hist-mgr-search" placeholder="Search history by title or URL…" autocomplete="off" spellcheck="false" aria-label="Search history">
+          <label class="toggle" title="Record history"><input type="checkbox" id="hist-mgr-toggle" role="switch" aria-label="Record browsing history"><span style="margin-left:8px;font-size:12.5px;color:var(--pulse-text-muted);">Record</span></label>
+          <button type="button" class="btn" id="hist-mgr-clear">Clear history</button>
+        </div>
+        <div class="card bm-mgr-list-card">
+          <div class="bm-mgr-pane-head">
+            <span>Recent visits</span>
+            <span id="hist-mgr-count">0</span>
           </div>
+          <ul class="bm-mgr-list" id="hist-mgr-list" aria-label="History entries"></ul>
+          <div class="mgr-empty" id="hist-mgr-empty" hidden>No history entries.</div>
+        </div>
+      </section>
+
+      <section class="section" data-section="downloads" hidden>
+        <h2 class="section-head">Downloads <span class="internal-url-badge">pulse://downloads</span></h2>
+        <p class="section-sub">View recent downloads from this session or open your Downloads folder.</p>
+        <div class="mgr-toolbar">
+          <button type="button" class="btn btn-accent" id="dl-mgr-open-folder">Open Downloads Folder</button>
+          <button type="button" class="btn" id="dl-mgr-clear">Clear list</button>
+        </div>
+        <div class="card bm-mgr-list-card">
+          <div class="bm-mgr-pane-head">
+            <span>Downloads</span>
+            <span id="dl-mgr-count">0</span>
+          </div>
+          <ul class="bm-mgr-list" id="dl-mgr-list" aria-label="Downloads list"></ul>
+          <div class="mgr-empty" id="dl-mgr-empty" hidden>No downloads yet in this session.</div>
         </div>
       </section>
 
@@ -1414,7 +1705,6 @@
       document.getElementById('new-tab-links-toggle').addEventListener('change', e => send('prefs.set_new_tab_links', e.target.checked ? 'true' : 'false'));
       document.getElementById('downloads-toggle').addEventListener('change', e => send('prefs.set_downloads', e.target.checked ? 'true' : 'false'));
       document.getElementById('open-downloads').addEventListener('click', () => { send('settings.close', ''); send('drawer.set', 'downloads'); });
-      document.getElementById('open-bookmarks-manager').addEventListener('click', () => { send('settings.close', ''); send('drawer.set', 'bookmarks'); });
       document.getElementById('import-html').addEventListener('click', () => send('bookmarks.import_html', ''));
       document.querySelectorAll('.wp-card').forEach(btn => {
         btn.addEventListener('click', () => send('prefs.set_wallpaper_preset', btn.dataset.wallpaperPreset));
@@ -1563,6 +1853,313 @@
           extList.append(item);
         }
       };
+
+      // --- Full-page Bookmarks, History & Downloads Managers ---
+      let mgrBookmarks = [];
+      let mgrBookmarksWritable = true;
+      let mgrSelectedFolder = '__ALL__';
+      let mgrBmQuery = '';
+      let mgrBmEditingUrl = '';
+      let mgrHistory = [];
+      let mgrHistQuery = '';
+      let mgrDownloads = [];
+
+      const bmMgrSearch = document.getElementById('bm-mgr-search');
+      const bmMgrTree = document.getElementById('bm-mgr-tree');
+      const bmMgrCrumb = document.getElementById('bm-mgr-crumb');
+      const bmMgrCount = document.getElementById('bm-mgr-count');
+      const bmMgrList = document.getElementById('bm-mgr-list');
+      const bmMgrEmpty = document.getElementById('bm-mgr-empty');
+
+      const histMgrSearch = document.getElementById('hist-mgr-search');
+      const histMgrToggle = document.getElementById('hist-mgr-toggle');
+      const histMgrClear = document.getElementById('hist-mgr-clear');
+      const histMgrCount = document.getElementById('hist-mgr-count');
+      const histMgrList = document.getElementById('hist-mgr-list');
+      const histMgrEmpty = document.getElementById('hist-mgr-empty');
+
+      const dlMgrOpenFolder = document.getElementById('dl-mgr-open-folder');
+      const dlMgrClear = document.getElementById('dl-mgr-clear');
+      const dlMgrCount = document.getElementById('dl-mgr-count');
+      const dlMgrList = document.getElementById('dl-mgr-list');
+      const dlMgrEmpty = document.getElementById('dl-mgr-empty');
+
+      const mgrMonogram = rawUrl => {
+        try {
+          const host = new URL(rawUrl).hostname.replace(/^www\./, '');
+          return (host[0] || '?').toUpperCase();
+        } catch {
+          return '?';
+        }
+      };
+
+      const renderBmManager = () => {
+        if (!bmMgrTree || !bmMgrList) return;
+        const folderCounts = new Map();
+        let rootCount = 0;
+        for (const item of mgrBookmarks) {
+          if (!item || !item.url) continue;
+          const raw = typeof item.folder === 'string' ? item.folder.trim() : '';
+          if (!raw) {
+            rootCount++;
+            continue;
+          }
+          const parts = raw.split('/').map(s => s.trim()).filter(Boolean);
+          let acc = '';
+          for (const part of parts) {
+            acc = acc ? `${acc}/${part}` : part;
+            folderCounts.set(acc, (folderCounts.get(acc) || 0) + 1);
+          }
+        }
+        const sortedFolders = Array.from(folderCounts.keys()).sort((a, b) => a.localeCompare(b));
+
+        const treeNodes = [];
+        const addTreeBtn = (label, value, count, depth) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = mgrSelectedFolder === value ? 'bm-mgr-tree-btn is-active' : 'bm-mgr-tree-btn';
+          if (depth > 0) btn.style.paddingLeft = `${8 + depth * 14}px`;
+          const lbl = document.createElement('span');
+          lbl.className = 'bm-mgr-tree-label';
+          lbl.textContent = label;
+          lbl.title = value.startsWith('__') ? label : value.replace(/\//g, ' / ');
+          const cnt = document.createElement('span');
+          cnt.className = 'bm-mgr-tree-count';
+          cnt.textContent = String(count);
+          btn.append(lbl, cnt);
+          btn.addEventListener('click', () => {
+            mgrSelectedFolder = value;
+            mgrBmEditingUrl = '';
+            renderBmManager();
+          });
+          treeNodes.push(btn);
+        };
+        addTreeBtn('All Bookmarks', '__ALL__', mgrBookmarks.length, 0);
+        addTreeBtn('Bookmarks Bar', '__ROOT__', rootCount, 0);
+        for (const path of sortedFolders) {
+          const parts = path.split('/');
+          addTreeBtn(parts[parts.length - 1], path, folderCounts.get(path) || 0, parts.length - 1);
+        }
+        bmMgrTree.replaceChildren(...treeNodes);
+
+        const q = mgrBmQuery.trim().toLowerCase();
+        const filtered = mgrBookmarks.filter(item => {
+          if (!item || !item.url) return false;
+          const folder = typeof item.folder === 'string' ? item.folder.trim() : '';
+          if (mgrSelectedFolder === '__ROOT__' && folder) return false;
+          if (mgrSelectedFolder !== '__ALL__' && mgrSelectedFolder !== '__ROOT__') {
+            if (folder !== mgrSelectedFolder && !folder.startsWith(`${mgrSelectedFolder}/`)) return false;
+          }
+          if (!q) return true;
+          return `${item.title || ''} ${item.url || ''} ${folder}`.toLowerCase().includes(q);
+        });
+
+        if (bmMgrCrumb) {
+          bmMgrCrumb.textContent = mgrSelectedFolder === '__ALL__'
+            ? 'All Bookmarks'
+            : mgrSelectedFolder === '__ROOT__'
+              ? 'Bookmarks Bar'
+              : mgrSelectedFolder.replace(/\//g, ' / ');
+        }
+        if (bmMgrCount) bmMgrCount.textContent = String(filtered.length);
+
+        const rows = [];
+        for (const item of filtered.slice(0, 500)) {
+          const url = String(item.url || '').trim();
+          const title = String(item.title || url).trim();
+          const folder = typeof item.folder === 'string' ? item.folder.trim() : '';
+          const li = document.createElement('li');
+          li.className = 'bm-mgr-row';
+
+          if (mgrBmEditingUrl === url) {
+            const form = document.createElement('div');
+            form.className = 'bm-mgr-edit-form';
+            const tIn = document.createElement('input');
+            tIn.type = 'text';
+            tIn.value = title;
+            tIn.placeholder = 'Title';
+            const fIn = document.createElement('input');
+            fIn.type = 'text';
+            fIn.value = folder;
+            fIn.placeholder = 'Folder/Subfolder';
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'btn btn-accent';
+            saveBtn.textContent = 'Save';
+            saveBtn.addEventListener('click', () => {
+              mgrBmEditingUrl = '';
+              send('bookmark.edit', JSON.stringify({ url, title: tIn.value, folder: fIn.value.trim() || null }));
+            });
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'btn';
+            cancelBtn.textContent = 'Cancel';
+            cancelBtn.addEventListener('click', () => {
+              mgrBmEditingUrl = '';
+              renderBmManager();
+            });
+            form.append(tIn, fIn, saveBtn, cancelBtn);
+            li.append(form);
+            rows.push(li);
+            continue;
+          }
+
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = 'bm-mgr-open';
+          openBtn.addEventListener('click', ev => {
+            const newTab = Boolean(ev && (ev.ctrlKey || ev.metaKey));
+            send('bookmark.open', JSON.stringify(newTab ? { url, new_tab: true } : { url }));
+          });
+          openBtn.addEventListener('auxclick', ev => {
+            if (ev && ev.button === 1) {
+              ev.preventDefault();
+              send('bookmark.open', JSON.stringify({ url, new_tab: true }));
+            }
+          });
+          const icon = document.createElement('span');
+          icon.className = 'bm-mgr-icon';
+          if (typeof item.favicon === 'string' && item.favicon.startsWith('data:image/png;base64,')) {
+            const img = document.createElement('img');
+            img.src = item.favicon;
+            img.alt = '';
+            icon.append(img);
+          } else {
+            icon.textContent = mgrMonogram(url);
+          }
+          const meta = document.createElement('span');
+          meta.className = 'bm-mgr-meta';
+          const tEl = document.createElement('span');
+          tEl.className = 'bm-mgr-title';
+          tEl.textContent = title;
+          const uEl = document.createElement('span');
+          uEl.className = 'bm-mgr-url';
+          uEl.textContent = url;
+          meta.append(tEl, uEl);
+          openBtn.append(icon, meta);
+          li.append(openBtn);
+
+          if (folder && (mgrSelectedFolder === '__ALL__' || q)) {
+            const tag = document.createElement('span');
+            tag.className = 'bm-mgr-folder-tag';
+            tag.textContent = folder.replace(/\//g, ' / ');
+            li.append(tag);
+          }
+
+          const actions = document.createElement('span');
+          actions.className = 'bm-mgr-actions';
+          const ntBtn = document.createElement('button');
+          ntBtn.type = 'button';
+          ntBtn.className = 'bm-mgr-icon-btn';
+          ntBtn.title = 'Open in new tab';
+          ntBtn.textContent = '↗';
+          ntBtn.addEventListener('click', () => send('bookmark.open', JSON.stringify({ url, new_tab: true })));
+          const edBtn = document.createElement('button');
+          edBtn.type = 'button';
+          edBtn.className = 'bm-mgr-icon-btn';
+          edBtn.title = 'Edit';
+          edBtn.textContent = '✎';
+          edBtn.disabled = !mgrBookmarksWritable;
+          edBtn.addEventListener('click', () => {
+            mgrBmEditingUrl = url;
+            renderBmManager();
+          });
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'bm-mgr-icon-btn';
+          rmBtn.title = 'Remove';
+          rmBtn.textContent = '×';
+          rmBtn.disabled = !mgrBookmarksWritable;
+          rmBtn.addEventListener('click', () => send('bookmark.remove', JSON.stringify({ url })));
+          actions.append(ntBtn, edBtn, rmBtn);
+          li.append(actions);
+          rows.push(li);
+        }
+        bmMgrList.replaceChildren(...rows);
+        if (bmMgrEmpty) bmMgrEmpty.hidden = rows.length !== 0;
+      };
+
+      const renderHistManager = () => {
+        if (!histMgrList) return;
+        const q = mgrHistQuery.trim().toLowerCase();
+        const filtered = mgrHistory.filter(e => {
+          if (!e) return false;
+          if (!q) return true;
+          return `${e.title || ''} ${e.url || ''}`.toLowerCase().includes(q);
+        });
+        if (histMgrCount) histMgrCount.textContent = String(filtered.length);
+        const rows = [];
+        for (const entry of filtered.slice().reverse().slice(0, 300)) {
+          const li = document.createElement('li');
+          li.className = 'bm-mgr-row';
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.className = 'bm-mgr-open';
+          openBtn.addEventListener('click', () => send('history.open', String(entry.id)));
+          const icon = document.createElement('span');
+          icon.className = 'bm-mgr-icon';
+          icon.textContent = mgrMonogram(entry.url || '');
+          const meta = document.createElement('span');
+          meta.className = 'bm-mgr-meta';
+          const tEl = document.createElement('span');
+          tEl.className = 'bm-mgr-title';
+          tEl.textContent = entry.title || entry.url || '';
+          const uEl = document.createElement('span');
+          uEl.className = 'bm-mgr-url';
+          uEl.textContent = entry.url || '';
+          meta.append(tEl, uEl);
+          openBtn.append(icon, meta);
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'bm-mgr-icon-btn';
+          rmBtn.title = 'Remove';
+          rmBtn.textContent = '×';
+          rmBtn.addEventListener('click', () => send('history.remove', String(entry.id)));
+          li.append(openBtn, rmBtn);
+          rows.push(li);
+        }
+        histMgrList.replaceChildren(...rows);
+        if (histMgrEmpty) histMgrEmpty.hidden = rows.length !== 0;
+      };
+
+      const renderDlManager = () => {
+        if (!dlMgrList) return;
+        if (dlMgrCount) dlMgrCount.textContent = String(mgrDownloads.length);
+        const rows = [];
+        for (const rec of mgrDownloads) {
+          const li = document.createElement('li');
+          li.className = 'bm-mgr-row';
+          const meta = document.createElement('span');
+          meta.className = 'bm-mgr-meta';
+          const tEl = document.createElement('span');
+          tEl.className = 'bm-mgr-title';
+          tEl.textContent = rec.filename || 'Download';
+          const uEl = document.createElement('span');
+          uEl.className = 'bm-mgr-url';
+          uEl.textContent = rec.path || '';
+          meta.append(tEl, uEl);
+          const pill = document.createElement('span');
+          pill.className = 'dl-status-pill';
+          pill.textContent = rec.status || '';
+          li.append(meta, pill);
+          rows.push(li);
+        }
+        dlMgrList.replaceChildren(...rows);
+        if (dlMgrEmpty) dlMgrEmpty.hidden = rows.length !== 0;
+      };
+
+      if (bmMgrSearch) bmMgrSearch.addEventListener('input', () => { mgrBmQuery = bmMgrSearch.value; renderBmManager(); });
+      if (histMgrSearch) histMgrSearch.addEventListener('input', () => { mgrHistQuery = histMgrSearch.value; renderHistManager(); });
+      if (histMgrToggle) histMgrToggle.addEventListener('change', () => send('history.set_enabled', String(histMgrToggle.checked)));
+      if (histMgrClear) histMgrClear.addEventListener('click', () => send('history.clear', ''));
+      if (dlMgrOpenFolder) dlMgrOpenFolder.addEventListener('click', () => send('downloads.open_folder', ''));
+      if (dlMgrClear) dlMgrClear.addEventListener('click', () => send('downloads.clear', ''));
+
+      window.setBookmarks = items => { mgrBookmarks = Array.isArray(items) ? items : []; renderBmManager(); };
+      window.setBookmarksWritable = flag => { mgrBookmarksWritable = Boolean(flag); renderBmManager(); };
+      window.setHistory = entries => { mgrHistory = Array.isArray(entries) ? entries : []; renderHistManager(); };
+      window.setHistoryEnabled = flag => { if (histMgrToggle) histMgrToggle.checked = Boolean(flag); };
+      window.setDownloads = records => { mgrDownloads = Array.isArray(records) ? records : []; renderDlManager(); };
 
       send('settings.ready', '');
     })();

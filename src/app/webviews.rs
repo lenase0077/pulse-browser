@@ -790,6 +790,8 @@ impl App {
         self.push_preferences();
         self.push_performance();
         self.push_history();
+        self.push_bookmarks();
+        self.push_downloads();
         self.push_shield();
         self.push_site_permissions();
         self.push_mods_and_extensions();
