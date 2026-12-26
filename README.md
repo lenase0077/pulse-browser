@@ -6,6 +6,7 @@
 
 [![Rust Edition 2024](https://img.shields.io/badge/Rust-Edition_2024-e43717?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Platform Windows](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+[![Latest Release](https://img.shields.io/badge/Download-v0.1.0-ff4d5f?style=for-the-badge&logo=github&logoColor=white)](https://github.com/lenase0077/pulse-browser/releases/latest)
 [![License MIT](https://img.shields.io/badge/License-MIT-ff4d5f?style=for-the-badge)](LICENSE)
 [![Tests Passing](https://img.shields.io/badge/Tests-217_passing-10b981?style=for-the-badge)](tests/)
 [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/linceros)
@@ -36,11 +37,13 @@
   <p>
     <a href="assets/pulse-showcase.mp4"><strong>▶ Watch full HD promo video (MP4)</strong></a>
     &nbsp;·&nbsp;
-    <a href="docs/showcase.html"><strong>🧭 Launch interactive spotlight tour</strong></a>
+    <a href="https://lenase0077.github.io/pulse-browser/docs/showcase.html"><strong>🧭 Launch interactive spotlight tour</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://github.com/lenase0077/pulse-browser/releases/latest"><strong>⬇ Download v0.1.0 (Windows)</strong></a>
   </p>
 </div>
 
-> **Note:** Open [`docs/showcase.html`](docs/showcase.html) locally (or via GitHub Pages) to click through zooming hotspots, switch accent colors live, and watch the full 1280×720 promo video.
+> **Note:** Open the [live interactive spotlight tour](https://lenase0077.github.io/pulse-browser/docs/showcase.html) (or [`docs/showcase.html`](docs/showcase.html) locally) to click through zooming hotspots, switch accent colors live, and watch the full 1280×720 promo video.
 
 ---
 
