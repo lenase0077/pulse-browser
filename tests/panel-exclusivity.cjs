@@ -126,6 +126,7 @@ const ids = [
   'drawer-resizer', 'bookmark-save-panel', 'bookmark-save-label',
   'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions',
   'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close',
+  'shortcut-add-panel', 'shortcut-add-form', 'shortcut-add-url', 'shortcut-add-title', 'shortcut-add-confirm', 'shortcut-add-close',
   'omnibox-panel', 'omnibox-list', 'importer-row', 'import-html',
   'find-panel', 'find-input', 'find-counts', 'find-prev', 'find-next', 'find-close',
   'downloads-button', 'downloads-panel', 'downloads-list', 'downloads-empty', 'downloads-clear', 'downloads-close',
@@ -141,22 +142,23 @@ const ids = [
   'titlebar-drag', 'win-minimize', 'win-maximize', 'win-close'
 ];
 for (const id of ids) {
-  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id === 'password-autosave-toggle' || id.startsWith('perm-')
+  const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'history-search' || id === 'bookmarks-manager-search' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'shortcut-add-url' || id === 'shortcut-add-title' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id === 'password-autosave-toggle' || id.startsWith('perm-')
     ? 'input'
-    : id === 'address-form' ? 'form'
+    : id === 'address-form' || id === 'shortcut-add-form' ? 'form'
     : id === 'sleep-select' || id === 'search-engine-select' || id === 'tracking-select' ? 'select'
     : id.endsWith('-list') ? 'ul' : 'button';
   all[id] = new El(tag, id);
   body.append(all[id]);
 }
-for (const id of ['bookmarks-panel', 'bookmark-save-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
+for (const id of ['bookmarks-panel', 'bookmark-save-panel', 'shortcut-add-panel', 'tab-menu-panel', 'bookmarks-manager-panel', 'history-panel', 'customize-panel', 'command-panel', 'find-panel', 'downloads-panel', 'omnibox-panel']) {
   all[id].hidden = true;
   if (id === 'command-panel') all['command-trigger'].setAttribute('aria-expanded', 'false');
-  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-save-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
+  else if (id !== 'find-panel' && id !== 'omnibox-panel' && id !== 'bookmark-save-panel' && id !== 'shortcut-add-panel' && id !== 'tab-menu-panel' && id !== 'bookmarks-manager-panel') {
     all[id.replace('-panel', '-button')].setAttribute('aria-expanded', 'false');
   }
 }
 for (const id of ['bookmark-save-label', 'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions', 'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close']) all['bookmark-save-panel'].append(all[id]);
+for (const id of ['shortcut-add-form', 'shortcut-add-url', 'shortcut-add-title', 'shortcut-add-confirm', 'shortcut-add-close']) all['shortcut-add-panel'].append(all[id]);
 for (const id of ['find-input', 'find-counts', 'find-prev', 'find-next', 'find-close']) all['find-panel'].append(all[id]);
 for (const id of ['downloads-list', 'downloads-empty', 'downloads-clear', 'downloads-close']) all['downloads-panel'].append(all[id]);
 for (const id of ['bookmarks-close', 'bookmark-add', 'bookmark-remove']) all['bookmarks-panel'].append(all[id]);
@@ -686,6 +688,21 @@ assert.strictEqual(all['omnibox-panel'].hidden, false, 'omnibox opens before dis
 window.dismissTransientPanels();
 assert.strictEqual(all['omnibox-panel'].hidden, true, 'dismissTransientPanels closes omnibox');
 assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'closed' }, 'dismissTransientPanels collapses native panel');
+
+// Speed Dial Add Shortcut bar opens compact, submits IPC payload, and collapses cleanly.
+window.openShortcutAdd();
+assert.strictEqual(all['shortcut-add-panel'].hidden, false, 'openShortcutAdd reveals shortcut bar');
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'compact' }, 'openShortcutAdd requests compact panel height');
+all['shortcut-add-url'].value = 'youtube.com';
+all['shortcut-add-title'].value = 'YouTube';
+all['shortcut-add-form'].dispatch('submit');
+assert.strictEqual(all['shortcut-add-panel'].hidden, true, 'submitting shortcut bar closes it');
+assert.deepStrictEqual(
+  messages.findLast(m => m.action === 'shortcut.add'),
+  { action: 'shortcut.add', value: JSON.stringify({ url: 'youtube.com', title: 'YouTube' }) },
+  'shortcut bar sends shortcut.add payload'
+);
+assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { action: 'panel.set', value: 'closed' }, 'submitting shortcut bar collapses native panel');
 
 // Drawer surface (/drawer) verification in an isolated VM context.
 {

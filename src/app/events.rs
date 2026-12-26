@@ -565,6 +565,12 @@ impl ApplicationHandler<BrowserEvent> for App {
                 );
                 self.set_status("Custom wallpaper applied");
             }
+            BrowserEvent::OpenAddShortcut => {
+                if let Some(chrome) = &self.chrome {
+                    let _ = chrome.focus();
+                    let _ = chrome.evaluate_script("window.openShortcutAdd?.()");
+                }
+            }
         }
     }
 

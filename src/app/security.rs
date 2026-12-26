@@ -207,6 +207,39 @@ pub(super) fn parse_tab_id(value: &str) -> Option<TabId> {
 /// http(s) URL without userinfo. Accepts a bare URL or `{"url":"..."}`.
 /// Rejects malformed JSON, oversized payloads, and unsafe schemes. Membership
 /// in the native bookmark list is checked by the caller.
+/// Validates and normalizes a user-entered Speed Dial shortcut URL.
+/// Requires a domain (contains `.` or starts with `localhost`) when no scheme
+/// is given, rejects reserved `pulse-home` lookalikes, userinfo, and non-HTTP(S)
+/// schemes.
+pub(super) fn normalize_shortcut_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_BOOKMARK_TARGET_BYTES
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    if is_reserved_start_namespace(trimmed) || is_bare_start_host(trimmed) {
+        return None;
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else if trimmed.contains('.')
+        || trimmed.eq_ignore_ascii_case("localhost")
+        || trimmed.to_ascii_lowercase().starts_with("localhost:")
+        || trimmed.to_ascii_lowercase().starts_with("localhost/")
+    {
+        format!("https://{trimmed}")
+    } else {
+        return None;
+    };
+    let normalized = validate_bookmark_url(&candidate)?;
+    if !is_recordable_page_url(&normalized) {
+        return None;
+    }
+    Some(normalized)
+}
+
 pub(super) fn parse_bookmark_target(raw: &str) -> Option<String> {
     let raw = raw.trim();
     if raw.is_empty() || raw.len() > MAX_BOOKMARK_TARGET_BYTES {
@@ -953,6 +986,35 @@ mod tests {
         assert!(!history_completion_allowed(&tabs, &disabled, first));
         assert!(!mark_history_safety_disabled(&tabs, &mut disabled, first));
         assert!(history_completion_allowed(&tabs, &disabled, second));
+    }
+
+    #[test]
+    fn normalize_shortcut_url_accepts_domains_and_rejects_unsafe() {
+        assert_eq!(
+            normalize_shortcut_url("youtube.com"),
+            Some("https://youtube.com/".to_string())
+        );
+        assert_eq!(
+            normalize_shortcut_url("https://github.com/rust-lang"),
+            Some("https://github.com/rust-lang".to_string())
+        );
+        assert_eq!(
+            normalize_shortcut_url("http://localhost:3000/app"),
+            Some("http://localhost:3000/app".to_string())
+        );
+        for bad in [
+            "",
+            "youtube",
+            "hello world",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "https://user:pass@example.com/",
+            "https://pulse-home.localhost/",
+            "pulse-home.localhost",
+            "https://pulse-home.localhost/add-shortcut",
+        ] {
+            assert_eq!(normalize_shortcut_url(bad), None, "{bad}");
+        }
     }
 
     #[test]

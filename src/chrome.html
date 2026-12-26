@@ -2714,6 +2714,15 @@
       <button type="button" id="bookmark-save-close" aria-label="Close bookmark editor" title="Close">&#10005;</button>
     </div>
   </nav>
+  <nav class="panel" id="shortcut-add-panel" aria-label="Add Speed Dial shortcut" hidden>
+    <form class="bookmark-save-bar" id="shortcut-add-form">
+      <span class="bookmark-save-label">Add shortcut</span>
+      <input id="shortcut-add-url" type="text" aria-label="Shortcut URL" placeholder="Site address (e.g. youtube.com)" maxlength="2048" autocomplete="off" spellcheck="false">
+      <input id="shortcut-add-title" type="text" aria-label="Shortcut name" placeholder="Name (optional)" maxlength="120" autocomplete="off">
+      <button type="submit" class="action-btn action-btn-accent" id="shortcut-add-confirm">Add</button>
+      <button type="button" id="shortcut-add-close" aria-label="Cancel add shortcut" title="Close">&#10005;</button>
+    </form>
+  </nav>
   <nav class="panel" id="tab-menu-panel" aria-label="Tab actions" hidden>
     <div class="tab-menu-bar">
       <span class="tab-menu-label" id="tab-menu-title">Tab actions</span>
@@ -3009,6 +3018,11 @@
       const bookmarkSaveDone = document.getElementById('bookmark-save-done');
       const bookmarkSaveRemove = document.getElementById('bookmark-save-remove');
       const bookmarkSaveClose = document.getElementById('bookmark-save-close');
+      const shortcutAddPanel = document.getElementById('shortcut-add-panel');
+      const shortcutAddForm = document.getElementById('shortcut-add-form');
+      const shortcutAddUrl = document.getElementById('shortcut-add-url');
+      const shortcutAddTitle = document.getElementById('shortcut-add-title');
+      const shortcutAddClose = document.getElementById('shortcut-add-close');
       const newTab = document.getElementById('new-tab');
       const form = document.getElementById('address-form');
       const address = document.getElementById('address');
@@ -3557,7 +3571,7 @@
       let openPanel = '';
       const panelOpen = () => openPanel !== '';
       const isTransientPanel = name =>
-        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'command';
+        name === 'omnibox' || name === 'tab-menu' || name === 'bookmark-save' || name === 'shortcut-add' || name === 'command';
       window.dismissTransientPanels = () => {
         if (isTransientPanel(openPanel)) setOpenPanel('');
       };
@@ -3569,7 +3583,7 @@
           const pinnedBar = document.body && document.body.dataset && document.body.dataset.layout === 'top' && document.body.dataset.bookmarksBar === 'on';
           return pinnedBar ? 'closed' : 'compact';
         }
-        if (which === 'bookmark-save' || which === 'tab-menu') return 'compact';
+        if (which === 'bookmark-save' || which === 'shortcut-add' || which === 'tab-menu') return 'compact';
         return which === 'find' ? 'compact' : 'open';
       };
       const panelElements = which => {
@@ -3579,6 +3593,7 @@
         if (which === 'find') return { panel: findPanel, button: address };
         if (which === 'omnibox') return { panel: omniboxPanel, button: address };
         if (which === 'bookmark-save') return { panel: bookmarkSavePanel, button: addressBookmark || bookmarksButton };
+        if (which === 'shortcut-add') return { panel: shortcutAddPanel, button: address };
         if (which === 'tab-menu') return { panel: tabMenuPanel, button: tabItems };
         if (which === 'downloads') return { panel: downloadsPanel, button: downloadsButton || customizeButton };
         return { panel: bookmarksPanel, button: bookmarksButton };
@@ -3630,7 +3645,7 @@
 
       const setOpenPanel = which => {
         const next =
-          (which === 'bookmarks' || which === 'bookmark-save' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
+          (which === 'bookmarks' || which === 'bookmark-save' || which === 'shortcut-add' || which === 'tab-menu' || which === 'history' || which === 'customize' ||
            which === 'command' || which === 'find' || which === 'downloads' || which === 'omnibox')
             ? which
             : '';
@@ -3655,6 +3670,7 @@
         bookmarksPanel.hidden = next !== 'bookmarks';
         bookmarksButton.setAttribute('aria-expanded', String(next === 'bookmarks'));
         if (bookmarkSavePanel) bookmarkSavePanel.hidden = next !== 'bookmark-save';
+        if (shortcutAddPanel) shortcutAddPanel.hidden = next !== 'shortcut-add';
         if (tabMenuPanel) tabMenuPanel.hidden = next !== 'tab-menu';
         historyPanel.hidden = next !== 'history';
         customizePanel.hidden = next !== 'customize';
@@ -3673,6 +3689,8 @@
         } else if (next === 'find') {
           findInput.focus();
           findInput.select();
+        } else if (next === 'shortcut-add' && shortcutAddUrl) {
+          shortcutAddUrl.focus();
         }
 
         // Closed action values only; native clamps layout, no sizes.
@@ -3705,6 +3723,38 @@
         }
         setOpenPanel(openPanel === which ? '' : which);
       };
+      window.openShortcutAdd = () => {
+        if (shortcutAddUrl) shortcutAddUrl.value = '';
+        if (shortcutAddTitle) shortcutAddTitle.value = '';
+        setOpenPanel('shortcut-add');
+        shortcutAddUrl?.focus?.();
+      };
+      if (shortcutAddForm) {
+        shortcutAddForm.addEventListener('submit', event => {
+          event.preventDefault();
+          const url = shortcutAddUrl ? shortcutAddUrl.value.trim() : '';
+          const title = shortcutAddTitle ? shortcutAddTitle.value.trim() : '';
+          if (!url) {
+            shortcutAddUrl?.focus?.();
+            return;
+          }
+          setOpenPanel('');
+          send('shortcut.add', JSON.stringify({ url, title }));
+        });
+      }
+      if (shortcutAddClose) {
+        shortcutAddClose.addEventListener('click', () => setOpenPanel(''));
+      }
+      for (const el of [shortcutAddUrl, shortcutAddTitle]) {
+        if (!el) continue;
+        el.addEventListener('keydown', event => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setOpenPanel('');
+          }
+        });
+      }
+
       window.togglePanelFromNative = which => togglePanel(which);
 
       // Native emits `window.setBookmarks(array)`. Safe DOM only: no innerHTML.
@@ -4649,6 +4699,7 @@
           { kind: 'ACTION', title: 'Workspace: Gaming', meta: 'Ctrl+Alt+2', closes: true, run: () => send('workspace.select', 'gaming') },
           { kind: 'ACTION', title: 'Workspace: Work', meta: 'Ctrl+Alt+3', closes: true, run: () => send('workspace.select', 'work') },
           { kind: 'ACTION', title: 'Workspace: Study', meta: 'Ctrl+Alt+4', closes: true, run: () => send('workspace.select', 'study') },
+          { kind: 'ACTION', title: 'Add Speed Dial shortcut', meta: 'New Tab', closes: false, run: () => window.openShortcutAdd?.() },
           { kind: 'ACTION', title: 'New tab', meta: 'Ctrl+T', closes: true, run: () => send('add', '') },
           { kind: 'ACTION', title: 'New window', meta: 'Ctrl+N', closes: true, run: () => send('window.new', '') },
           { kind: 'ACTION', title: 'New private tab', meta: 'Ctrl+Shift+N', closes: true, run: () => send('add_private', '') },

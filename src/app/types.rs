@@ -192,6 +192,13 @@ pub(super) struct BookmarkAddCommand {
     pub(super) folder: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub(super) struct ShortcutAddCommand {
+    pub(super) url: String,
+    #[serde(default)]
+    pub(super) title: String,
+}
+
 #[derive(Clone, Serialize)]
 pub(super) struct DownloadRecord {
     pub(super) id: u64,
@@ -373,6 +380,8 @@ pub(super) enum BrowserEvent {
     /// Native file picker returned an optional `bookmarks.html` path.
     HtmlBookmarkImportPicked(Option<PathBuf>),
     WallpaperPicked(Option<PathBuf>),
+    /// Start page "+ Add shortcut" action clicked while on the exact home URL.
+    OpenAddShortcut,
     /// Real PNG favicon fetched for a tab as a `data:image/png;base64,...` URI.
     #[cfg(windows)]
     FaviconChanged {

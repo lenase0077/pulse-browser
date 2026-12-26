@@ -8,12 +8,53 @@ use crate::navigation;
 
 use super::App;
 use super::security::{
-    bookmark_title, history_completion_allowed, is_recordable_page_url, parse_bookmark_target,
+    bookmark_title, history_completion_allowed, is_recordable_page_url, normalize_shortcut_url,
+    parse_bookmark_target,
 };
 use super::storage::now_unix_seconds;
-use super::types::BookmarkAddCommand;
+use super::types::{BookmarkAddCommand, ShortcutAddCommand};
 
 impl App {
+    pub(super) fn add_shortcut(&mut self, value: &str) {
+        if !self.bookmarks_writable {
+            self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+            return;
+        }
+        let Ok(req) = serde_json::from_str::<ShortcutAddCommand>(value) else {
+            self.set_status("Invalid shortcut request");
+            return;
+        };
+        let Some(normalized) = normalize_shortcut_url(&req.url) else {
+            self.set_status("Enter a valid site address (e.g. youtube.com)");
+            return;
+        };
+        let title = bookmark_title(&normalized, &req.title);
+        let mut next = self.bookmarks.clone();
+        match next.try_add(&normalized, &title) {
+            Ok(true) => {}
+            Ok(false) => {
+                self.set_status("Shortcut already on Speed Dial");
+                return;
+            }
+            Err(error) => {
+                self.set_status(&format!("Cannot add shortcut: {error}"));
+                return;
+            }
+        }
+        if let Err(error) = next.save(&self.bookmarks_path) {
+            self.set_status(&format!("Shortcut not saved: {error}"));
+            return;
+        }
+        self.bookmarks = next;
+        self.bookmarks_error = None;
+        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
+            *dial = self.bookmarks.bookmarks.clone();
+        }
+        self.push_bookmarks();
+        self.reload_start_pages();
+        self.set_status("Shortcut added to Speed Dial");
+    }
+
     pub(super) fn add_bookmark(&mut self, value: &str) {
         if !self.bookmarks_writable {
             self.set_bookmarks_status("Bookmarks are disabled; file was not changed");

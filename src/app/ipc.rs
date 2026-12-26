@@ -837,6 +837,7 @@ impl App {
                 self.set_bookmarks_status("Bookmark updated");
             }
             "bookmark.add" => self.add_bookmark(value),
+            "shortcut.add" => self.add_shortcut(value),
             "bookmark.remove" => self.remove_bookmark(value),
             "bookmark.open" => self.open_bookmark(value),
             // Opt-in history. trusted chrome only; `permissions_ready` above.

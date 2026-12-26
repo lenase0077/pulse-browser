@@ -28,6 +28,9 @@ use wry::http::{
 pub const CANONICAL_URI: &str = "pulse-home://localhost/";
 /// Secure workaround URI used by WebView2 before Wry's revert.
 pub const WORKAROUND_URI: &str = "https://pulse-home.localhost/";
+/// Action link on the zero-JS start page intercepted in native navigation
+/// handling to open the trusted "Add shortcut" bar in chrome.
+pub const ADD_SHORTCUT_ACTION_URI: &str = "https://pulse-home.localhost/add-shortcut";
 
 /// Canonical URI for the custom local wallpaper image.
 pub const WALLPAPER_CANONICAL_URI: &str = "pulse-home://localhost/wallpaper";
@@ -544,9 +547,9 @@ pub fn render_speed_dial_html(
         count += 1;
     }
 
-    if count == 0 {
-        return "<p class=\"dial-empty\">Click <strong>&#9734;</strong> in the address bar on any page to pin it to Speed Dial.</p>".to_string();
-    }
+    cards.push_str(&format!(
+        "<a class=\"dial-card dial-add-card\" href=\"{ADD_SHORTCUT_ACTION_URI}\" aria-label=\"Add shortcut\"><span class=\"dial-monogram dial-add-icon\" aria-hidden=\"true\">+</span><span class=\"dial-title\">Add shortcut</span><span class=\"dial-host\">Pin a site</span></a>"
+    ));
     format!("<div class=\"dial-grid\">{cards}</div>")
 }
 
@@ -878,7 +881,8 @@ mod tests {
     fn speed_dial_escapes_html_caps_at_twelve_and_handles_empty() {
         let no_icons = HashMap::new();
         let empty = render_speed_dial_html(&[], &no_icons);
-        assert!(empty.contains("dial-empty"));
+        assert!(empty.contains("dial-add-card"));
+        assert!(empty.contains(ADD_SHORTCUT_ACTION_URI));
 
         let xss = Bookmark {
             url: "https://example.com/".to_string(),
@@ -900,6 +904,7 @@ mod tests {
             .collect();
         let grid = render_speed_dial_html(&many, &no_icons);
         assert_eq!(grid.matches("class=\"dial-card\"").count(), 12);
+        assert_eq!(grid.matches("dial-add-card").count(), 1);
 
         let template =
             b"<!doctype html><html><head></head><body><!-- PULSE_SPEED_DIAL --></body></html>";

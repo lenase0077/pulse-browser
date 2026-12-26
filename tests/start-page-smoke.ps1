@@ -107,7 +107,7 @@ try {
 
     Wait-Address $root 'pulse-home.localhost'
     Wait-Name $root 'Pulse'
-    Wait-Name $root 'Static local page. No network request is made by this page.'
+    Wait-Name $root 'Add shortcut'
     Write-Output 'PASS new session loads the local start page'
 
     $newTab = Find-AutomationId $root 'new-tab'
@@ -157,7 +157,7 @@ try {
     } 'browser restarted'
     Wait-Address $root 'pulse-home.localhost'
     Wait-Name $root 'Pulse'
-    Wait-Name $root 'Static local page. No network request is made by this page.'
+    Wait-Name $root 'Add shortcut'
     Write-Output 'PASS restart restores the local start page'
 
     if ($root.Current.NativeWindowHandle -ne 0) {

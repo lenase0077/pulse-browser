@@ -299,6 +299,15 @@ impl App {
                 let _ = load_proxy.send_event(BrowserEvent::PageLoadChanged { tab: id, loading });
             })
             .with_navigation_handler(move |url| {
+                if url == start_page::ADD_SHORTCUT_ACTION_URI {
+                    let from_start_page = tab_url_for_nav
+                        .read()
+                        .is_ok_and(|current| current.as_str() == START_PAGE_URL);
+                    if from_start_page {
+                        let _ = proxy.send_event(BrowserEvent::OpenAddShortcut);
+                    }
+                    return false;
+                }
                 // `about:blank` is only for the initial blank document. The
                 // exact start page is an explicit exception to the reserved
                 // `pulse-home` namespace; all lookalikes are rejected.
