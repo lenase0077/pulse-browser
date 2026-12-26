@@ -64,6 +64,9 @@ struct App {
     drawer: Option<WebView>,
     drawer_ready: bool,
     drawer_panel: DrawerPanel,
+    /// Full-width custom titlebar webview shown only in Sidebar layout (`pulse://localhost/titlebar`).
+    titlebar: Option<WebView>,
+    titlebar_ready: bool,
     pending_customize_tab: Option<&'static str>,
     settings_webview: Option<WebView>,
     settings_open: bool,
@@ -315,6 +318,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         drawer: None,
         drawer_ready: false,
         drawer_panel: DrawerPanel::None,
+        titlebar: None,
+        titlebar_ready: false,
         pending_customize_tab: None,
         settings_webview: None,
         settings_open: false,

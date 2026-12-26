@@ -16,6 +16,8 @@ pub(super) const COMPACT_PANEL_HEIGHT: u32 = 52;
 /// Extra height of the expandable panels. Native-owned; the trusted chrome can
 /// request closed/compact/open but never an arbitrary size.
 pub(super) const PANEL_HEIGHT: u32 = 220;
+/// Height of the full-width custom titlebar shown in vertical sidebar mode.
+pub(super) const SIDEBAR_TITLEBAR_HEIGHT: u32 = 34;
 /// Width of the vertical sidebar when no panel is open.
 pub(super) const SIDEBAR_WIDTH: u32 = 240;
 /// Width of the vertical sidebar when a panel is open.
@@ -69,6 +71,13 @@ pub(super) fn sidebar_width(width: u32, panel_mode: PanelMode) -> u32 {
     }
 }
 
+pub(super) fn titlebar_bounds(width: u32) -> Rect {
+    Rect {
+        position: LogicalPosition::new(0, 0).into(),
+        size: LogicalSize::new(width.max(1), SIDEBAR_TITLEBAR_HEIGHT).into(),
+    }
+}
+
 pub(super) fn chrome_bounds(
     width: u32,
     height: u32,
@@ -86,8 +95,12 @@ pub(super) fn chrome_bounds(
             .into(),
         },
         LayoutMode::Sidebar => Rect {
-            position: LogicalPosition::new(0, 0).into(),
-            size: LogicalSize::new(sidebar_width(width, panel_mode), height.max(1)).into(),
+            position: LogicalPosition::new(0, SIDEBAR_TITLEBAR_HEIGHT).into(),
+            size: LogicalSize::new(
+                sidebar_width(width, panel_mode),
+                height.saturating_sub(SIDEBAR_TITLEBAR_HEIGHT).max(1),
+            )
+            .into(),
         },
     }
 }
@@ -136,8 +149,12 @@ pub(super) fn page_bounds(
         LayoutMode::Sidebar => {
             let x = sidebar_width(width, panel_mode);
             Rect {
-                position: LogicalPosition::new(x, 0).into(),
-                size: LogicalSize::new(width.saturating_sub(x).max(1), height.max(1)).into(),
+                position: LogicalPosition::new(x, SIDEBAR_TITLEBAR_HEIGHT).into(),
+                size: LogicalSize::new(
+                    width.saturating_sub(x).max(1),
+                    height.saturating_sub(SIDEBAR_TITLEBAR_HEIGHT).max(1),
+                )
+                .into(),
             }
         }
     }
@@ -248,16 +265,41 @@ mod tests {
 
     #[test]
     fn bounds_sidebar_sizes_and_clamps_without_overlap() {
+        let tb = titlebar_bounds(1200);
+        assert_eq!(tb.position.to_logical::<u32>(1.0).x, 0);
+        assert_eq!(tb.position.to_logical::<u32>(1.0).y, 0);
+        assert_eq!(tb.size.to_logical::<u32>(1.0).width, 1200);
+        assert_eq!(
+            tb.size.to_logical::<u32>(1.0).height,
+            SIDEBAR_TITLEBAR_HEIGHT
+        );
+
         let chrome_closed = chrome_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed);
         let page_closed = page_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Closed, 0);
+        assert_eq!(
+            chrome_closed.position.to_logical::<u32>(1.0).y,
+            SIDEBAR_TITLEBAR_HEIGHT
+        );
         assert_eq!(
             chrome_closed.size.to_logical::<u32>(1.0).width,
             SIDEBAR_WIDTH
         );
+        assert_eq!(
+            chrome_closed.size.to_logical::<u32>(1.0).height,
+            800 - SIDEBAR_TITLEBAR_HEIGHT
+        );
         assert_eq!(page_closed.position.to_logical::<u32>(1.0).x, SIDEBAR_WIDTH);
+        assert_eq!(
+            page_closed.position.to_logical::<u32>(1.0).y,
+            SIDEBAR_TITLEBAR_HEIGHT
+        );
         assert_eq!(
             page_closed.size.to_logical::<u32>(1.0).width,
             1200 - SIDEBAR_WIDTH
+        );
+        assert_eq!(
+            page_closed.size.to_logical::<u32>(1.0).height,
+            800 - SIDEBAR_TITLEBAR_HEIGHT
         );
 
         let chrome_open = chrome_bounds(1200, 800, LayoutMode::Sidebar, false, PanelMode::Open);
@@ -295,6 +337,20 @@ mod tests {
                 .size
                 .to_logical::<u32>(1.0)
                 .width,
+            1
+        );
+        assert_eq!(
+            chrome_bounds(1200, 0, LayoutMode::Sidebar, false, PanelMode::Closed)
+                .size
+                .to_logical::<u32>(1.0)
+                .height,
+            1
+        );
+        assert_eq!(
+            page_bounds(1200, 0, LayoutMode::Sidebar, false, PanelMode::Closed, 0)
+                .size
+                .to_logical::<u32>(1.0)
+                .height,
             1
         );
     }

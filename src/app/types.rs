@@ -63,6 +63,7 @@ pub(super) const HOME: &str = START_PAGE_URL;
 pub(super) const CHROME_URL: &str = "pulse://localhost/";
 pub(super) const CHROME_DRAWER_URL: &str = "pulse://localhost/drawer";
 pub(super) const CHROME_SETTINGS_URL: &str = "pulse://localhost/settings";
+pub(super) const CHROME_TITLEBAR_URL: &str = "pulse://localhost/titlebar";
 /// Upper bound for one IPC body. Chrome commands are tiny; anything larger is
 /// not a legitimate request.
 pub(super) const MAX_IPC_BYTES: usize = 4096;

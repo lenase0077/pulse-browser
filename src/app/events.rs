@@ -67,6 +67,11 @@ impl ApplicationHandler<BrowserEvent> for App {
             let chrome = self.create_chrome(&window)?;
             self.window = Some(window);
             self.chrome = Some(chrome);
+            if self.current_layout() == LayoutMode::Sidebar
+                && let Err(error) = self.ensure_titlebar()
+            {
+                eprintln!("Could not create sidebar titlebar: {error}");
+            }
             #[cfg(debug_assertions)]
             if let Some(paths) = self.dev_ui.clone() {
                 eprintln!(
@@ -225,6 +230,11 @@ impl ApplicationHandler<BrowserEvent> for App {
                         && let Err(error) = drawer.reload()
                     {
                         eprintln!("Dev UI drawer reload failed: {error}");
+                    }
+                    if let Some(titlebar) = &self.titlebar
+                        && let Err(error) = titlebar.reload()
+                    {
+                        eprintln!("Dev UI titlebar reload failed: {error}");
                     }
                 }
                 dev_ui::DevUiReload::StartPage => {

@@ -603,6 +603,10 @@ impl App {
                 self.drawer_ready = true;
                 self.push_drawer_state();
             }
+            "titlebar.ready" => {
+                self.titlebar_ready = true;
+                self.push_titlebar_state();
+            }
             "drawer.open_customize_tab" => {
                 let tab: &'static str = match value.trim() {
                     "all" => "all",
@@ -1233,6 +1237,9 @@ impl App {
                     self.drawer_panel = DrawerPanel::None;
                     if let Some(chrome) = &self.chrome {
                         let _ = chrome.evaluate_script("window.syncDrawerState?.(\"\")");
+                    }
+                    if let Err(error) = self.ensure_titlebar() {
+                        eprintln!("Could not create sidebar titlebar: {error}");
                     }
                 }
                 self.relayout();

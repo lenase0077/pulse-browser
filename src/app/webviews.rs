@@ -38,15 +38,17 @@ use crate::shield_webview;
 use crate::start_page;
 
 use super::App;
-use super::layout::{chrome_bounds, drawer_bounds, effective_drawer_width, page_bounds};
+use super::layout::{
+    chrome_bounds, drawer_bounds, effective_drawer_width, page_bounds, titlebar_bounds,
+};
 use super::security::{
     classify_new_window_request, is_allowed_page_url, is_chrome_origin, is_chrome_url, is_page_url,
     is_trusted_auth_popup_url, poll_new_window_gesture, resolve_downloads_dir,
     sanitize_download_filename, unique_download_path,
 };
 use super::types::{
-    BrowserEvent, CHROME_DRAWER_URL, CHROME_SETTINGS_URL, CHROME_URL, DrawerPanel, MAX_IPC_BYTES,
-    PanelMode, START_PAGE_URL,
+    BrowserEvent, CHROME_DRAWER_URL, CHROME_SETTINGS_URL, CHROME_TITLEBAR_URL, CHROME_URL,
+    DrawerPanel, MAX_IPC_BYTES, PanelMode, START_PAGE_URL,
 };
 
 fn load_chrome_html(#[cfg(debug_assertions)] dev_ui: &Option<dev_ui::DevUiPaths>) -> Vec<u8> {
@@ -746,6 +748,65 @@ impl App {
         self.focus_active_page();
     }
 
+    pub(super) fn ensure_titlebar(&mut self) -> Result<(), String> {
+        if self.titlebar.is_some() {
+            return Ok(());
+        }
+        let window = self
+            .window
+            .as_ref()
+            .ok_or_else(|| "window is not ready".to_string())?;
+        let size = window.inner_size().to_logical::<u32>(window.scale_factor());
+        let visible = self.current_layout() == LayoutMode::Sidebar && !self.is_fullscreen;
+        let proxy = self.proxy.clone();
+        #[cfg(debug_assertions)]
+        let dev_ui = self.dev_ui.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_custom_protocol("pulse".into(), move |_id, _request| {
+                let body = load_chrome_html(
+                    #[cfg(debug_assertions)]
+                    &dev_ui,
+                );
+                Response::builder()
+                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(HeaderName::from_static("cache-control"), "no-store")
+                    .body(body.into())
+                    .expect("static response is valid")
+            })
+            .with_url(CHROME_TITLEBAR_URL)
+            .with_bounds(titlebar_bounds(size.width))
+            .with_visible(visible)
+            .with_download_started_handler(|_url, _path| false)
+            .with_permission_handler(|_kind| PermissionResponse::Deny)
+            .with_new_window_req_handler(|_url, _features| NewWindowResponse::Deny)
+            .with_ipc_handler(move |request| {
+                if !is_chrome_origin(&request.uri().to_string()) {
+                    return;
+                }
+                if request.body().len() > MAX_IPC_BYTES {
+                    return;
+                }
+                let _ = proxy.send_event(BrowserEvent::Command(request.body().clone()));
+            })
+            .with_navigation_handler(|url| is_chrome_url(&url));
+        #[cfg(windows)]
+        let builder = builder.with_browser_accelerator_keys(false);
+        let titlebar = builder
+            .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+        self.titlebar = Some(titlebar);
+        Ok(())
+    }
+
+    pub(super) fn push_titlebar_state(&self) {
+        if !self.titlebar_ready {
+            return;
+        }
+        self.push_preferences();
+        self.push_window_state();
+        self.sync_window_title();
+    }
+
     pub(super) fn ensure_drawer(&mut self) -> Result<(), String> {
         if self.drawer.is_some() {
             return Ok(());
@@ -859,6 +920,9 @@ impl App {
             if let Some(chrome) = &self.chrome {
                 let _ = chrome.set_visible(false);
             }
+            if let Some(titlebar) = &self.titlebar {
+                let _ = titlebar.set_visible(false);
+            }
             if let Some(drawer) = &self.drawer {
                 let _ = drawer.set_visible(false);
             }
@@ -877,6 +941,14 @@ impl App {
         let layout = self.current_layout();
         let show_bookmarks_bar = self.current_show_bookmarks_bar();
         let dw = effective_drawer_width(width, layout, self.drawer_panel, self.drawer_width);
+        if let Some(titlebar) = &self.titlebar {
+            if layout == LayoutMode::Sidebar {
+                let _ = titlebar.set_bounds(titlebar_bounds(width));
+                let _ = titlebar.set_visible(true);
+            } else {
+                let _ = titlebar.set_visible(false);
+            }
+        }
         if let Some(chrome) = &self.chrome {
             let _ = chrome.set_visible(true);
             let _ = chrome.set_bounds(chrome_bounds(

@@ -1994,27 +1994,9 @@
       display: none !important;
     }
 
-    /* Vertical Sidebar Layout (Arc / Zen / Opera GX style, zero extra WebView2 processes). */
+    /* Vertical Sidebar Layout (Arc / Zen / Opera GX style; top titlebar spans window width). */
     body[data-layout="sidebar"] {
       border-right: 1px solid var(--pulse-steel-5);
-    }
-    body[data-layout="sidebar"] .sidebar-titlebar {
-      order: 0;
-      flex: 0 0 34px;
-      height: 34px;
-      display: flex;
-      align-items: center;
-      padding: 0 0 0 10px;
-      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 50%, var(--pulse-steel-5));
-      background: var(--pulse-bg);
-    }
-    body[data-layout="sidebar"] .sidebar-titlebar .brand {
-      margin-right: 0;
-      font-size: 11px;
-      letter-spacing: .08em;
-    }
-    body[data-layout="sidebar"] .sidebar-titlebar .win-btn {
-      width: 32px;
     }
     body[data-layout="sidebar"] .tabstrip-brand,
     body[data-layout="sidebar"] .tabstrip .command-trigger,
@@ -2375,6 +2357,55 @@
         transform: translateX(0);
       }
     }
+    body[data-surface="titlebar"] {
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      background: var(--pulse-bg);
+    }
+    body[data-surface="titlebar"] .drawer-resizer,
+    body[data-surface="titlebar"] .tabstrip,
+    body[data-surface="titlebar"] .toolbar,
+    body[data-surface="titlebar"] .panel {
+      display: none !important;
+    }
+    body[data-surface="titlebar"] .sidebar-titlebar {
+      display: flex;
+      flex: 1 1 auto;
+      width: 100%;
+      height: 100%;
+      align-items: stretch;
+      gap: 8px;
+      padding: 0 0 0 12px;
+      background: var(--pulse-bg);
+      border-bottom: 1px solid color-mix(in srgb, var(--pulse-red) 45%, var(--pulse-steel-5));
+    }
+    body[data-surface="titlebar"] .sidebar-titlebar .brand {
+      margin-right: 0;
+      font-size: 11.5px;
+      letter-spacing: .1em;
+      flex: 0 0 auto;
+    }
+    body[data-surface="titlebar"] .sidebar-titlebar .titlebar-drag {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 12px;
+      min-width: 0;
+    }
+    .titlebar-page-title {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--pulse-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      user-select: none;
+    }
     body[data-surface="drawer"] {
       display: flex;
       flex-direction: row;
@@ -2637,7 +2668,7 @@
   <div class="drawer-resizer" id="drawer-resizer" role="separator" aria-orientation="vertical" aria-label="Resize side panel" title="Drag to resize (double-click to reset)" tabindex="0"></div>
   <div class="sidebar-titlebar" id="sidebar-titlebar">
     <span class="brand" aria-label="Pulse Browser"><svg class="brand-logo" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="brand-text">PULSE</span></span>
-    <div class="titlebar-drag" data-win-drag="true" aria-hidden="true"></div>
+    <div class="titlebar-drag" data-win-drag="true" aria-hidden="true"><span class="titlebar-page-title" id="titlebar-page-title"></span></div>
     <div class="window-controls" role="group" aria-label="Window controls">
       <button type="button" class="win-btn" data-win-action="minimize" aria-label="Minimize window" title="Minimize"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M1 5h8" stroke="currentColor" stroke-width="1.2"/></svg></button>
       <button type="button" class="win-btn" data-win-action="maximize" aria-label="Maximize window" title="Maximize"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.1"/></svg></button>
@@ -3005,8 +3036,9 @@
       'use strict';
 
       const isDrawerSurface = Boolean(window.location && window.location.pathname === '/drawer');
+      const isTitlebarSurface = Boolean(window.location && window.location.pathname === '/titlebar');
       if (document.body && document.body.dataset) {
-        document.body.dataset.surface = isDrawerSurface ? 'drawer' : 'chrome';
+        document.body.dataset.surface = isDrawerSurface ? 'drawer' : isTitlebarSurface ? 'titlebar' : 'chrome';
       }
 
       const tabItems = document.getElementById('tab-items');
@@ -3268,7 +3300,7 @@
       };
 
       const closeActive = () => {
-        if (isDrawerSurface) {
+        if (isDrawerSurface || isTitlebarSurface) {
           send('tab.close_active', '');
           return;
         }
@@ -3703,6 +3735,10 @@
       };
 
       const togglePanel = which => {
+        if (isTitlebarSurface) {
+          send('chrome.toggle_panel', which);
+          return;
+        }
         if (isDrawerSurface) {
           if (isDrawerPanelName(which)) {
             const next = activeDrawer === which ? '' : which;
@@ -5228,6 +5264,11 @@
         });
       });
 
+      window.setTitlebarText = title => {
+        const el = document.getElementById('titlebar-page-title');
+        if (el) el.textContent = typeof title === 'string' ? title : '';
+      };
+
       window.setWindowMaximized = maximized => {
         const isMax = !!maximized;
         if (document.body && document.body.dataset) {
@@ -5307,6 +5348,10 @@
           }
           if (event.shiftKey && key === 'o') {
             event.preventDefault();
+            if (isTitlebarSurface) {
+              send('chrome.toggle_panel', 'bookmarks');
+              return;
+            }
             toggleBookmarksManager();
             return;
           }
@@ -5342,7 +5387,7 @@
               return;
             case 'l':
               event.preventDefault();
-              if (isDrawerSurface) {
+              if (isDrawerSurface || isTitlebarSurface) {
                 send('chrome.focus_address', '');
               } else {
                 window.focusAddress();
@@ -5522,7 +5567,7 @@
         });
       }
 
-      send(isDrawerSurface ? 'drawer.ready' : 'ready', '');
+      send(isDrawerSurface ? 'drawer.ready' : isTitlebarSurface ? 'titlebar.ready' : 'ready', '');
     })();
   </script>
 </body>

@@ -123,7 +123,7 @@ const ids = [
   'shield-badge', 'shield-count', 'shield-toggle', 'shield-summary', 'sounds-toggle',
   'new-tab-links-toggle', 'downloads-toggle', 'tracking-select', 'https-first-toggle',
   'clear-exit-toggle', 'password-autosave-toggle', 'clear-site-data', 'clear-autofill-data', 'bookmarks-bar-toggle',
-  'drawer-resizer', 'bookmark-save-panel', 'bookmark-save-label',
+  'drawer-resizer', 'titlebar-page-title', 'bookmark-save-panel', 'bookmark-save-label',
   'bookmark-save-title', 'bookmark-save-folder', 'bookmark-folder-suggestions',
   'bookmark-save-done', 'bookmark-save-remove', 'bookmark-save-close',
   'shortcut-add-panel', 'shortcut-add-form', 'shortcut-add-url', 'shortcut-add-title', 'shortcut-add-confirm', 'shortcut-add-close',
@@ -768,6 +768,60 @@ assert.deepStrictEqual(messages.filter(m => m.action === 'panel.set').at(-1), { 
   assert.strictEqual(dAll['bookmarks-manager-panel'].hidden, false, 'drawer opens bookmarks manager panel');
   dBody.dispatch('keydown', { key: 'Escape', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false });
   assert.deepStrictEqual(dMessages.at(-1), { action: 'drawer.set', value: '' }, 'Escape on drawer closes it');
+}
+
+// Titlebar surface (/titlebar) verification in an isolated VM context.
+{
+  const tBody = new El('body');
+  const tRoot = new El('html');
+  tRoot.style = { vars: {}, setProperty(k, v) { this.vars[k] = v; } };
+  const tAll = {};
+  for (const id of ids) {
+    const tag = id === 'address' || id === 'command-input' || id === 'find-input' || id === 'bookmark-save-title' || id === 'bookmark-save-folder' || id === 'accent-picker' || id === 'glow-toggle' || id === 'density-toggle' || id === 'sidebar-toggle' || id === 'bookmarks-bar-toggle' || id === 'shield-toggle' || id === 'sounds-toggle' || id === 'new-tab-links-toggle' || id === 'downloads-toggle' || id === 'https-first-toggle' || id === 'clear-exit-toggle' || id.startsWith('perm-')
+      ? 'input'
+      : id === 'address-form' ? 'form'
+      : id === 'sleep-select' || id === 'search-engine-select' || id === 'tracking-select' ? 'select'
+      : id.endsWith('-list') ? 'ul' : 'button';
+    tAll[id] = new El(tag, id);
+    tBody.append(tAll[id]);
+  }
+  const tMessages = [];
+  const tWin = {
+    location: { pathname: '/titlebar' },
+    innerWidth: 1200,
+    ipc: { postMessage: raw => tMessages.push(JSON.parse(raw)) },
+    setTimeout,
+    clearTimeout
+  };
+  const tDoc = {
+    activeElement: tBody,
+    body: tBody,
+    documentElement: tRoot,
+    getElementById: id => tAll[id] || null,
+    createElement: tag => new El(tag),
+    querySelectorAll: sel => tBody.querySelectorAll(sel),
+    addEventListener: (type, fn) => tBody.addEventListener(type, fn)
+  };
+  const tCtx = vm.createContext({ window: tWin, document: tDoc, console, setTimeout, clearTimeout });
+  vm.runInContext(src, tCtx);
+  assert.strictEqual(tBody.dataset.surface, 'titlebar', 'titlebar surface dataset set');
+  assert.deepStrictEqual(tMessages[0], { action: 'titlebar.ready', value: '' }, 'titlebar sends titlebar.ready on boot');
+  tWin.setTitlebarText('GitHub');
+  assert.strictEqual(tAll['titlebar-page-title'].textContent, 'GitHub', 'titlebar updates page title');
+  tWin.setTitlebarText('');
+  assert.strictEqual(tAll['titlebar-page-title'].textContent, '', 'titlebar clears page title on start page');
+  const tMsgsBeforeShortcuts = tMessages.length;
+  tBody.dispatch('keydown', { key: 'l', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(tMessages.at(-1), { action: 'chrome.focus_address', value: '' }, 'Ctrl+L inside titlebar focuses address bar');
+  tBody.dispatch('keydown', { key: 'k', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(tMessages.at(-1), { action: 'chrome.toggle_panel', value: 'command' }, 'Ctrl+K inside titlebar forwards to chrome');
+  tBody.dispatch('keydown', { key: 'w', ctrlKey: true, altKey: false, metaKey: false, shiftKey: false });
+  assert.deepStrictEqual(tMessages.at(-1), { action: 'tab.close_active', value: '' }, 'Ctrl+W inside titlebar closes active tab');
+  assert.strictEqual(
+    tMessages.slice(tMsgsBeforeShortcuts).some(m => m.action === 'panel.set'),
+    false,
+    'titlebar shortcuts must never send panel.set'
+  );
 }
 
 console.log('PASS: panel exclusivity, IPC transitions, ARIA, Escape and focus');

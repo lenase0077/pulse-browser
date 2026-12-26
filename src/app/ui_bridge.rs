@@ -144,7 +144,13 @@ impl App {
         let Ok(json) = serde_json::to_string(&state) else {
             return;
         };
-        self.eval_chrome_and_drawer(&format!("window.setPreferences?.({json})"));
+        let script = format!("window.setPreferences?.({json})");
+        self.eval_chrome_and_drawer(&script);
+        if self.titlebar_ready
+            && let Some(titlebar) = &self.titlebar
+        {
+            let _ = titlebar.evaluate_script(&script);
+        }
     }
 
     pub(super) fn push_performance(&self) {
@@ -205,8 +211,20 @@ impl App {
             .unwrap_or("");
         if active_url == START_PAGE_URL || page_title.is_empty() {
             window.set_title("Pulse Browser");
+            if self.titlebar_ready
+                && let Some(titlebar) = &self.titlebar
+            {
+                let _ = titlebar.evaluate_script("window.setTitlebarText?.(\"\")");
+            }
         } else {
             window.set_title(&format!("{page_title} — Pulse Browser"));
+            if self.titlebar_ready
+                && let Some(titlebar) = &self.titlebar
+                && let Ok(title_json) = serde_json::to_string(page_title)
+            {
+                let _ =
+                    titlebar.evaluate_script(&format!("window.setTitlebarText?.({title_json})"));
+            }
         }
     }
 
@@ -340,7 +358,13 @@ impl App {
             .window
             .as_ref()
             .is_some_and(|window| window.is_maximized());
-        let _ = chrome.evaluate_script(&format!("window.setWindowMaximized?.({maximized})"));
+        let script = format!("window.setWindowMaximized?.({maximized})");
+        let _ = chrome.evaluate_script(&script);
+        if self.titlebar_ready
+            && let Some(titlebar) = &self.titlebar
+        {
+            let _ = titlebar.evaluate_script(&script);
+        }
     }
 
     pub(super) fn focus_active_page(&self) {

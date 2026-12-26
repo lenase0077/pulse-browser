@@ -51,7 +51,10 @@ pub(super) fn is_chrome_url(value: &str) -> bool {
         return false;
     };
     is_chrome_origin(value)
-        && matches!(url.path(), "/" | "/index.html" | "/drawer" | "/settings")
+        && matches!(
+            url.path(),
+            "/" | "/index.html" | "/drawer" | "/settings" | "/titlebar"
+        )
         && url.query().is_none()
         && url.fragment().is_none()
 }
@@ -937,6 +940,10 @@ mod tests {
         assert!(is_chrome_url("http://pulse.localhost/drawer"));
         assert!(is_chrome_url("pulse://localhost/settings"));
         assert!(is_chrome_url("http://pulse.localhost/settings"));
+        assert!(is_chrome_url("pulse://localhost/titlebar"));
+        assert!(is_chrome_url("http://pulse.localhost/titlebar"));
+        assert!(!is_chrome_url("http://pulse.localhost/titlebar?x=1"));
+        assert!(!is_chrome_url("http://pulse.localhost/titlebar/"));
         assert!(!is_chrome_url("http://pulse.localhost/settings?x=1"));
         assert!(!is_chrome_url("http://pulse.localhost/drawer?x=1"));
         assert!(!is_chrome_url("http://pulse.localhost/drawer/"));
