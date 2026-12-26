@@ -6,9 +6,9 @@
 
 [![Rust Edition 2024](https://img.shields.io/badge/Rust-Edition_2024-e43717?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Platform Windows](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
-[![Latest Release](https://img.shields.io/badge/Download-v0.1.3-ff4d5f?style=for-the-badge&logo=github&logoColor=white)](https://github.com/lenase0077/pulse-browser/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Download-v0.1.4-ff4d5f?style=for-the-badge&logo=github&logoColor=white)](https://github.com/lenase0077/pulse-browser/releases/latest)
 [![License MIT](https://img.shields.io/badge/License-MIT-ff4d5f?style=for-the-badge)](LICENSE)
-[![Tests Passing](https://img.shields.io/badge/Tests-233_passing-10b981?style=for-the-badge)](tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-235_passing-10b981?style=for-the-badge)](tests/)
 [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/linceros)
 
 <p>
@@ -39,7 +39,7 @@
     &nbsp;·&nbsp;
     <a href="https://lenase0077.github.io/pulse-browser/docs/showcase.html"><strong>🧭 Launch interactive spotlight tour</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://github.com/lenase0077/pulse-browser/releases/latest"><strong>⬇ Download v0.1.3 (Windows)</strong></a>
+    <a href="https://github.com/lenase0077/pulse-browser/releases/latest"><strong>⬇ Download v0.1.4 (Windows)</strong></a>
   </p>
 </div>
 
@@ -68,7 +68,7 @@ Measured on Windows 11 with a cold start on the default Start Page (isolated pro
 
 | Metric | Measured | Notes |
 | --- | ---: | --- |
-| **Release executable (`pulse-browser.exe`)** | **6.24 MB** | Standalone native Rust binary — zero bundled Chromium / zero Electron |
+| **Release executable (`pulse-browser.exe`)** | **6.32 MB** | Standalone native Rust binary — zero bundled Chromium / zero Electron |
 | **Rust shell process only** | **4.3 MB** Private (`24.2 MB` WS) | Chrome host, `adblock-rust`, Workspaces, session worker |
 | **WebView2 tree (`7 × msedgewebview2.exe`)** | **216.9 MB** Private (`380.4 MB` WS) | Shared OS Edge WebView2 runtime rendering Chrome + Start Page |
 | **Total cold-start RAM (full tree)** | **~221 MB** Private (`~405 MB` WS) | Complete end-to-end footprint with zero hidden child processes |
@@ -171,7 +171,7 @@ src/
 
 ```powershell
 cargo fmt --all -- --check
-cargo test --all-targets          # 233 passed (121 lib + 106 bin + 6 example)
+cargo test --all-targets          # 235 passed (121 lib + 108 bin + 6 example)
 cargo clippy --all-targets -- -D warnings
 node tests\panel-exclusivity.cjs  # Chrome UI, panels, omnibox, shortcuts & ARIA
 
