@@ -17,8 +17,8 @@ use url::Url;
 
 /// Maximum number of bookmarks retained in one store.
 pub const MAX_BOOKMARKS: usize = 10_000;
-/// Maximum size of a bookmarks file.
-pub const MAX_BOOKMARKS_BYTES: u64 = 1024 * 1024;
+/// Maximum size of a bookmarks file (8 MiB for up to 10,000 bookmarks + folders).
+pub const MAX_BOOKMARKS_BYTES: u64 = 8 * 1024 * 1024;
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 

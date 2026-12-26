@@ -32,10 +32,14 @@ use crate::fullscreen_webview;
 #[cfg(windows)]
 use crate::navigation;
 #[cfg(windows)]
+use crate::new_window_webview;
+#[cfg(windows)]
 use crate::privacy_webview;
 #[cfg(windows)]
 use crate::shield_webview;
 use crate::start_page;
+#[cfg(windows)]
+use crate::zoom_webview;
 
 use super::App;
 use super::layout::{
@@ -148,6 +152,14 @@ impl App {
         let fullscreen_proxy = proxy.clone();
         #[cfg(windows)]
         let context_menu_proxy = proxy.clone();
+        #[cfg(windows)]
+        let zoom_proxy = proxy.clone();
+        #[cfg(windows)]
+        let anchor_state = Arc::new(new_window_webview::AnchorLinkState::new());
+        #[cfg(windows)]
+        let anchor_state_for_nav = Arc::clone(&anchor_state);
+        #[cfg(windows)]
+        let anchor_state_for_popup = Arc::clone(&anchor_state);
         let allow_new_tab_links = Arc::clone(&self.allow_new_tab_links_flag);
         let shield_enabled_for_popup = Arc::clone(&self.shield_enabled_flag);
         let shield_engine_for_popup = Arc::clone(&self.shield_engine);
@@ -172,6 +184,7 @@ impl App {
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_incognito(is_private)
             .with_devtools(true)
+            .with_hotkeys_zoom(true)
             .with_url("about:blank")
             .with_bounds(page_bounds(
                 size.width,
@@ -269,10 +282,29 @@ impl App {
                     && shield_engine_for_popup
                         .read()
                         .is_ok_and(|e| e.check_network(&url, &source_url, "popup"));
+                #[cfg(windows)]
+                let is_verified_anchor =
+                    anchor_state_for_popup.take_verified_url().as_deref() == Some(url.as_str());
+                #[cfg(not(windows))]
+                let is_verified_anchor = false;
                 // Trusted HTTPS OAuth / SSO sign-in popups keep `window.opener`
                 // so Google, Microsoft, GitHub, Discord, etc. login flows work.
                 if !blocked_as_ad_popup && is_trusted_auth_popup_url(&url) {
                     return NewWindowResponse::Allow;
+                }
+                if is_verified_anchor && is_allowed_page_url(&url) {
+                    if blocked_as_ad_popup {
+                        #[cfg(windows)]
+                        let _ =
+                            shield_popup_proxy.send_event(BrowserEvent::ShieldBlocked { tab: id });
+                        let _ = new_win_proxy.send_event(BrowserEvent::PopupBlocked);
+                    } else {
+                        let _ = new_win_proxy.send_event(BrowserEvent::NewTabRequested {
+                            url,
+                            background: false,
+                        });
+                    }
+                    return NewWindowResponse::Deny;
                 }
                 let decision = classify_new_window_request(
                     allow_new_tab_links.load(Ordering::Relaxed),
@@ -323,6 +355,8 @@ impl App {
                     return false;
                 }
                 if page_url {
+                    #[cfg(windows)]
+                    anchor_state_for_nav.reset_document();
                     if let Ok(mut guard) = tab_url_for_nav.write() {
                         *guard = url.clone();
                     }
@@ -333,7 +367,9 @@ impl App {
         // `use_https` selects the custom-protocol filter prefix; it is not a
         // WebView2 environment option, so the shared WebContext stays valid.
         #[cfg(windows)]
-        let builder = builder.with_https_scheme(true);
+        let builder = builder
+            .with_https_scheme(true)
+            .with_initialization_script(anchor_state.build_script());
         let prefs = Arc::clone(&self.preferences);
         let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
         let host_favicons = Arc::clone(&self.host_favicons);
@@ -523,8 +559,32 @@ impl App {
             }
         };
 
+        #[cfg(windows)]
+        let zoom_sub = match zoom_webview::attach(&page, move |zoom| {
+            let _ = zoom_proxy.send_event(BrowserEvent::ZoomChanged { tab: id, zoom });
+        }) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach zoom observer: {error}");
+                None
+            }
+        };
+
+        #[cfg(windows)]
+        let new_window_sub = match new_window_webview::attach(&page, anchor_state) {
+            Ok(sub) => Some(sub),
+            Err(error) => {
+                eprintln!("Could not attach trusted anchor link observer: {error}");
+                None
+            }
+        };
+
         if let Err(error) = page.load_url(url) {
             // Unregister before dropping `page`; no partial subscription/tab.
+            #[cfg(windows)]
+            drop(new_window_sub);
+            #[cfg(windows)]
+            drop(zoom_sub);
             #[cfg(windows)]
             drop(context_menu_sub);
             #[cfg(windows)]
@@ -553,6 +613,14 @@ impl App {
         }
 
         self.tab_current_urls.insert(id, tab_url_cell);
+        #[cfg(windows)]
+        if let Some(sub) = new_window_sub {
+            self.new_window_subscriptions.insert(id, sub);
+        }
+        #[cfg(windows)]
+        if let Some(sub) = zoom_sub {
+            self.zoom_subscriptions.insert(id, sub);
+        }
         #[cfg(windows)]
         if let Some(sub) = context_menu_sub {
             self.context_menu_subscriptions.insert(id, sub);

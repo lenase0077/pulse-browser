@@ -168,6 +168,10 @@ impl App {
         if !self.tabs.select(id) {
             // Unregister observers before dropping `page`; no partial tab.
             #[cfg(windows)]
+            self.new_window_subscriptions.remove(&id);
+            #[cfg(windows)]
+            self.zoom_subscriptions.remove(&id);
+            #[cfg(windows)]
             self.audio_subscriptions.remove(&id);
             #[cfg(windows)]
             self.accelerator_subscriptions.remove(&id);
@@ -320,13 +324,14 @@ impl App {
         if !self.tabs.contains(id) {
             return;
         }
+        let prev_ws = self.active_workspace;
+        let stay_in_current = if id == self.tabs.active_id() && target != prev_ws {
+            next_tab_in_workspace(&self.tabs, &self.tab_workspaces, id, prev_ws)
+        } else {
+            None
+        };
         self.tab_workspaces.insert(id, target);
-        if id == self.tabs.active_id() && target != self.active_workspace {
-            let stay_in_current = self
-                .tabs
-                .iter()
-                .find(|t| t.id() != id && self.tab_workspace(t.id()) == self.active_workspace)
-                .map(|t| t.id());
+        if id == self.tabs.active_id() && target != prev_ws {
             if let Some(other_id) = stay_in_current {
                 let _ = self.select_tab(other_id);
             } else {
@@ -343,40 +348,39 @@ impl App {
     /// (the model refuses to become empty).
     pub(super) fn close_tab(&mut self, id: TabId) -> bool {
         let was_active = self.tabs.active_id() == id;
-        if was_active && self.tabs.len() > 1 {
-            let index = self.tabs.active_index();
-            let next_index = if index + 1 < self.tabs.len() {
-                index + 1
-            } else {
-                index - 1
-            };
-            let next = self.tabs.tab_at(next_index).expect("neighbor exists").id();
-            if let Err(error) = self.ensure_page(next) {
-                eprintln!("Could not activate next tab: {error}");
-                self.set_status("Tab could not be closed");
-                return false;
-            }
+        let target_next = if was_active && self.tabs.len() > 1 {
+            next_tab_after_close(&self.tabs, &self.tab_workspaces, id)
+        } else {
+            None
+        };
+        if let Some(next) = target_next
+            && let Err(error) = self.ensure_page(next)
+        {
+            eprintln!("Could not activate next tab: {error}");
+            self.set_status("Tab could not be closed");
+            return false;
         }
         // Close the model entry first: any late navigation event for this id
         // is rejected from now on. Unregister both observers before dropping
         // the page webview; `NavigationSubscription::drop` removes both tokens.
         let closed_url = self.tabs.get(id).map(|tab| tab.url().to_string());
         let was_private = self.private_tabs.contains(&id);
-        let closed_ws = self.tab_workspace(id);
         if !self.tabs.close(id) {
             return false;
         }
         self.tab_workspaces.remove(&id);
         self.workspace_last_tab.retain(|_, tid| *tid != id);
         if was_active {
-            let same_ws = self
-                .tabs
-                .iter()
-                .find(|t| self.tab_workspace(t.id()) == closed_ws)
-                .map(|t| t.id());
-            if let Some(next_in_ws) = same_ws {
-                let _ = self.tabs.select(next_in_ws);
-                self.active_workspace = closed_ws;
+            if let Some(next) = target_next {
+                let _ = self.tabs.select(next);
+                if self.suspended_tabs.remove(&next)
+                    && let Some(page) = self.pages.get(&next)
+                {
+                    #[cfg(windows)]
+                    let _ = privacy_webview::resume(page);
+                }
+                self.active_workspace = self.tab_workspace(next);
+                self.workspace_last_tab.insert(self.active_workspace, next);
             } else {
                 self.active_workspace = self.tab_workspace(self.tabs.active_id());
             }
@@ -397,6 +401,10 @@ impl App {
         self.muted_tabs.remove(&id);
         self.suspended_tabs.remove(&id);
         self.tab_current_urls.remove(&id);
+        #[cfg(windows)]
+        self.new_window_subscriptions.remove(&id);
+        #[cfg(windows)]
+        self.zoom_subscriptions.remove(&id);
         #[cfg(windows)]
         self.context_menu_subscriptions.remove(&id);
         #[cfg(windows)]
@@ -520,5 +528,126 @@ impl App {
                 self.save_session();
             }
         }
+    }
+}
+
+pub(super) fn next_tab_in_workspace(
+    tabs: &pulse_browser::tabs::Tabs,
+    tab_workspaces: &std::collections::HashMap<TabId, WorkspaceId>,
+    leaving_id: TabId,
+    workspace: WorkspaceId,
+) -> Option<TabId> {
+    let ws_tabs: Vec<TabId> = tabs
+        .iter()
+        .map(|t| t.id())
+        .filter(|id| {
+            tab_workspaces
+                .get(id)
+                .copied()
+                .unwrap_or(WorkspaceId::General)
+                == workspace
+        })
+        .collect();
+    if ws_tabs.len() <= 1 {
+        return None;
+    }
+    let pos = ws_tabs.iter().position(|id| *id == leaving_id)?;
+    if pos + 1 < ws_tabs.len() {
+        Some(ws_tabs[pos + 1])
+    } else {
+        Some(ws_tabs[pos - 1])
+    }
+}
+
+pub(super) fn next_tab_after_close(
+    tabs: &pulse_browser::tabs::Tabs,
+    tab_workspaces: &std::collections::HashMap<TabId, WorkspaceId>,
+    closed_id: TabId,
+) -> Option<TabId> {
+    let closed_ws = tab_workspaces
+        .get(&closed_id)
+        .copied()
+        .unwrap_or(WorkspaceId::General);
+    if let Some(same_ws) = next_tab_in_workspace(tabs, tab_workspaces, closed_id, closed_ws) {
+        return Some(same_ws);
+    }
+    if tabs.len() <= 1 {
+        return None;
+    }
+    let idx = tabs.iter().position(|t| t.id() == closed_id)?;
+    if idx + 1 < tabs.len() {
+        tabs.tab_at(idx + 1).map(|t| t.id())
+    } else {
+        tabs.tab_at(idx - 1).map(|t| t.id())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use pulse_browser::tabs::Tabs;
+
+    use super::*;
+
+    #[test]
+    fn closing_middle_tab_in_workspace_selects_right_neighbor() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let a = tabs.active_id();
+        let b = tabs.add("https://b.example/");
+        let c = tabs.add("https://c.example/");
+        let ws = HashMap::from([
+            (a, WorkspaceId::General),
+            (b, WorkspaceId::General),
+            (c, WorkspaceId::General),
+        ]);
+        assert_eq!(next_tab_after_close(&tabs, &ws, b), Some(c));
+    }
+
+    #[test]
+    fn closing_last_tab_in_workspace_selects_left_neighbor_not_first() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let a = tabs.active_id();
+        let b = tabs.add("https://b.example/");
+        let c = tabs.add("https://c.example/");
+        let ws = HashMap::from([
+            (a, WorkspaceId::General),
+            (b, WorkspaceId::General),
+            (c, WorkspaceId::General),
+        ]);
+        assert_eq!(next_tab_after_close(&tabs, &ws, c), Some(b));
+    }
+
+    #[test]
+    fn closing_tab_with_interleaved_workspaces_picks_nearest_in_same_workspace() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let a = tabs.active_id();
+        let b = tabs.add("https://b.example/");
+        let c = tabs.add("https://c.example/");
+        let d = tabs.add("https://d.example/");
+        let e = tabs.add("https://e.example/");
+        let ws = HashMap::from([
+            (a, WorkspaceId::Work),
+            (b, WorkspaceId::Gaming),
+            (c, WorkspaceId::Work),
+            (d, WorkspaceId::Gaming),
+            (e, WorkspaceId::Work),
+        ]);
+        assert_eq!(next_tab_after_close(&tabs, &ws, e), Some(c));
+        assert_eq!(next_tab_after_close(&tabs, &ws, c), Some(e));
+    }
+
+    #[test]
+    fn closing_only_tab_in_workspace_falls_back_to_global_nearest_neighbor() {
+        let mut tabs = Tabs::new("https://a.example/");
+        let a = tabs.active_id();
+        let b = tabs.add("https://b.example/");
+        let c = tabs.add("https://c.example/");
+        let ws = HashMap::from([
+            (a, WorkspaceId::General),
+            (b, WorkspaceId::General),
+            (c, WorkspaceId::Gaming),
+        ]);
+        assert_eq!(next_tab_after_close(&tabs, &ws, c), Some(b));
     }
 }

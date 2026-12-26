@@ -18,12 +18,16 @@ mod fullscreen_webview;
 #[cfg(windows)]
 mod navigation;
 #[cfg(windows)]
+mod new_window_webview;
+#[cfg(windows)]
 mod permissions;
 #[cfg(windows)]
 mod privacy_webview;
 #[cfg(windows)]
 mod shield_webview;
 mod start_page;
+#[cfg(windows)]
+mod zoom_webview;
 /// Stub so `src/navigation.rs` (compiled in the bin crate) can resolve
 /// `crate::tabs::TabId` like it does in the lib crate.
 mod tabs {

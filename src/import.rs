@@ -11,8 +11,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// Maximum bookmark import file size (8 MiB).
-const MAX_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
+/// Maximum bookmark import file size (64 MiB — Opera GX embeds thumbnails).
+const MAX_IMPORT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Supported desktop browser bookmark sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -356,6 +356,12 @@ pub(super) enum BrowserEvent {
         active: i32,
         total: i32,
     },
+    /// WebView2 zoom factor changed (e.g. via Ctrl+Mouse Wheel).
+    #[cfg(windows)]
+    ZoomChanged {
+        tab: TabId,
+        zoom: f64,
+    },
     /// Site permission request denied by default policy.
     PermissionDenied {
         tab: TabId,

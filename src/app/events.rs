@@ -436,6 +436,23 @@ impl ApplicationHandler<BrowserEvent> for App {
                     self.push_find_counts(active, total);
                 }
             }
+            #[cfg(windows)]
+            BrowserEvent::ZoomChanged { tab, zoom } => {
+                if !self.tabs.contains(tab) {
+                    return;
+                }
+                let rounded = (zoom.clamp(super::types::MIN_ZOOM, super::types::MAX_ZOOM) * 100.0)
+                    .round()
+                    / 100.0;
+                if (rounded - 1.0).abs() <= 0.005 {
+                    self.tab_zooms.remove(&tab);
+                } else {
+                    self.tab_zooms.insert(tab, rounded);
+                }
+                if tab == self.tabs.active_id() {
+                    self.push_zoom();
+                }
+            }
             BrowserEvent::PermissionDenied { tab, origin, kind } => {
                 if tab == self.tabs.active_id() {
                     self.set_status(&format!(

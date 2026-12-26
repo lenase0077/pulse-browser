@@ -44,7 +44,11 @@ use crate::fullscreen_webview;
 #[cfg(windows)]
 use crate::navigation;
 #[cfg(windows)]
+use crate::new_window_webview;
+#[cfg(windows)]
 use crate::shield_webview;
+#[cfg(windows)]
+use crate::zoom_webview;
 
 use self::security::{is_allowed_page_url, tabs_from_restored};
 use self::storage::{
@@ -104,6 +108,12 @@ struct App {
     /// Page link context-menu subscriptions by `TabId`.
     #[cfg(windows)]
     context_menu_subscriptions: HashMap<TabId, context_menu_webview::ContextMenuSubscription>,
+    /// Native zoom factor change subscriptions by `TabId`.
+    #[cfg(windows)]
+    zoom_subscriptions: HashMap<TabId, zoom_webview::ZoomSubscription>,
+    /// Trusted `<a target="_blank">` new-window observers by `TabId`.
+    #[cfg(windows)]
+    new_window_subscriptions: HashMap<TabId, new_window_webview::NewWindowSubscription>,
     /// Shared native Brave `adblock-rust` filter engine.
     shield_engine: Arc<RwLock<ShieldEngine>>,
     /// Base `%LOCALAPPDATA%\Pulse Browser` directory (for `shield.dat` snapshot cache).
@@ -345,6 +355,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         fullscreen_subscriptions: HashMap::new(),
         #[cfg(windows)]
         context_menu_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        zoom_subscriptions: HashMap::new(),
+        #[cfg(windows)]
+        new_window_subscriptions: HashMap::new(),
         shield_engine,
         data_directory: data_directory.clone(),
         filters_path,
