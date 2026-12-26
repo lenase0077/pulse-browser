@@ -289,22 +289,35 @@
     }
     .tab.is-active {
       border-color: rgba(255, 255, 255, 0.09);
-      background: var(--pulse-steel-1);
+      border-top-color: color-mix(in srgb, var(--pulse-red) 28%, rgba(255, 255, 255, 0.08));
+      background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--pulse-red) 9%, var(--pulse-steel-1)) 0%,
+        var(--pulse-steel-1) 52%
+      );
       color: var(--pulse-text);
       box-shadow: none;
     }
     .tab.is-active::before {
       content: "";
       position: absolute;
-      left: 10px;
-      right: 10px;
-      top: 0;
+      left: 8px;
+      right: 8px;
+      top: -1px;
       height: 2px;
-      border-radius: 0 0 2px 2px;
-      background: var(--pulse-red);
+      border-radius: 999px;
+      pointer-events: none;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--pulse-red) 85%, transparent) 18%,
+        var(--pulse-red-hot) 50%,
+        color-mix(in srgb, var(--pulse-red) 85%, transparent) 82%,
+        transparent 100%
+      );
     }
     body[data-glow="on"] .tab.is-active::before {
-      box-shadow: 0 1px 10px color-mix(in srgb, var(--pulse-red) 75%, transparent);
+      box-shadow: 0 1px 8px color-mix(in srgb, var(--pulse-red) 55%, transparent);
     }
     .tab.is-sleeping { opacity: .58; border-color: transparent; }
     .tab.is-sleeping:hover { opacity: .92; }
@@ -2175,6 +2188,9 @@
     }
     body[data-layout="sidebar"] .tab.is-active {
       box-shadow: inset 3px 0 0 var(--pulse-red), inset 0 1px 0 var(--pulse-steel-5);
+    }
+    body[data-layout="sidebar"] .tab.is-active::before {
+      display: none;
     }
     body[data-layout="sidebar"][data-glow="on"] .tab.is-active {
       box-shadow:
