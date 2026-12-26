@@ -135,7 +135,8 @@ const ids = [
   'bookmarks-manager-search', 'bookmarks-manager-folders', 'bookmarks-manager-list', 'bookmarks-manager-empty',
   'tab-menu-panel', 'tab-menu-title', 'tab-menu-reload', 'tab-menu-duplicate',
   'tab-menu-pin', 'tab-menu-mute', 'tab-menu-sleep', 'tab-menu-close-others',
-  'tab-menu-reopen', 'tab-menu-new-window', 'tab-menu-close-tab', 'tab-menu-close',
+  'tab-menu-reopen', 'tab-menu-new-window', 'tab-menu-workspace', 'tab-menu-close-tab', 'tab-menu-close',
+  'workspace-bar',
   'site-perms-origin', 'perm-microphone', 'perm-camera', 'perm-geolocation', 'perm-notifications',
   'titlebar-drag', 'win-minimize', 'win-maximize', 'win-close'
 ];
@@ -408,6 +409,16 @@ all['clear-autofill-data'].dispatch('click');
 assert.deepStrictEqual(messages.at(-1), { action: 'privacy.clear_autofill', value: '' }, 'clear autofill button sends IPC');
 all['open-full-settings'].dispatch('click');
 assert.deepStrictEqual(messages.at(-1), { action: 'settings.open', value: '' }, 'Full Settings button sends settings.open');
+key({ key: '2', ctrlKey: true, altKey: true });
+assert.deepStrictEqual(messages.at(-1), { action: 'workspace.select', value: 'gaming' }, 'Ctrl+Alt+2 selects Gaming workspace');
+window.setTabs([
+  { id: 1, url: 'https://example.com/', active: true, sleeping: false, workspace: 'general' },
+  { id: 2, url: 'https://twitch.tv/', active: false, sleeping: true, workspace: 'gaming' }
+]);
+window.setWorkspaces({ active: 'gaming', items: [{ id: 'general', label: 'General', count: 1 }, { id: 'gaming', label: 'Gaming', count: 1 }] });
+assert.strictEqual(all['tab-items'].children.length, 1, 'tabstrip filters tabs to active workspace');
+assert.strictEqual(all['tab-items'].children[0].querySelector('.tab-label').textContent, 'twitch.tv', 'only gaming workspace tab shown');
+window.setWorkspaces({ active: 'general', items: [{ id: 'general', label: 'General', count: 1 }, { id: 'gaming', label: 'Gaming', count: 1 }] });
 key({ key: 'h', ctrlKey: true });
 assert.strictEqual(hPanel.hidden, false, 'Ctrl+H opens history panel');
 key({ key: 'Escape' });

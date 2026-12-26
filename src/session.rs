@@ -32,7 +32,17 @@ const MAX_SESSION_BYTES: u64 = 1024 * 1024;
 pub const MAX_TABS: usize = 100;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// A persisted browser session: tab URLs and the active tab index.
+/// Maps any raw workspace id to one of the four built-in workspace ids.
+pub fn sanitize_workspace_id(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "gaming" => "gaming",
+        "work" => "work",
+        "study" => "study",
+        _ => "general",
+    }
+}
+
+/// A persisted browser session: tab URLs, active tab index, and optional workspaces.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     /// Tab URLs. Only `http`/`https` URLs are ever persisted.
@@ -40,6 +50,12 @@ pub struct Session {
     /// Index of the active tab; restored by identity when possible.
     #[serde(default)]
     pub active_index: usize,
+    /// Optional workspace id for each tab in `tabs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tab_workspaces: Vec<String>,
+    /// Optional active workspace id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_workspace: Option<String>,
 }
 
 impl Default for Session {
@@ -54,6 +70,8 @@ impl Session {
         Self {
             tabs: vec![HOME.to_string()],
             active_index: 0,
+            tab_workspaces: Vec::new(),
+            active_workspace: None,
         }
     }
 
@@ -65,7 +83,12 @@ impl Session {
             return Self::new();
         }
         let active_index = tabs.len() - 1;
-        Self { tabs, active_index }
+        Self {
+            tabs,
+            active_index,
+            tab_workspaces: Vec::new(),
+            active_workspace: None,
+        }
     }
 
     /// URL of the active tab, falling back to the home page.
@@ -217,8 +240,11 @@ pub fn load_session<P: AsRef<Path>>(path: P) -> Result<Session, SessionError> {
     }
     let mut session: Session = serde_json::from_str(&data)?;
 
+    let old_workspaces = std::mem::take(&mut session.tab_workspaces);
+    let has_aligned_ws = old_workspaces.len() == session.tabs.len();
     let mut active_index = None;
     let mut tabs = Vec::new();
+    let mut tab_workspaces = Vec::new();
     for (index, url) in session.tabs.into_iter().enumerate() {
         if tabs.len() >= MAX_TABS {
             break;
@@ -228,12 +254,22 @@ pub fn load_session<P: AsRef<Path>>(path: P) -> Result<Session, SessionError> {
                 active_index = Some(tabs.len());
             }
             tabs.push(url);
+            if has_aligned_ws {
+                tab_workspaces.push(sanitize_workspace_id(&old_workspaces[index]).to_string());
+            }
         }
     }
     session.tabs = tabs;
     if session.tabs.is_empty() {
         session.tabs.push(HOME.to_string());
+        session.tab_workspaces = Vec::new();
+    } else {
+        session.tab_workspaces = tab_workspaces;
     }
+    session.active_workspace = session
+        .active_workspace
+        .as_deref()
+        .map(|w| sanitize_workspace_id(w).to_string());
     session.active_index = active_index.unwrap_or(0);
     Ok(session)
 }
@@ -416,6 +452,8 @@ mod tests {
         let invalid = Session {
             tabs: vec!["javascript:alert(1)".into()],
             active_index: 0,
+            tab_workspaces: Vec::new(),
+            active_workspace: None,
         };
         assert!(save_session(&path, &invalid).is_err());
         assert_eq!(load_session(&path).unwrap(), original);
@@ -548,6 +586,8 @@ mod tests {
             let attempt = Session {
                 tabs: vec![invalid.to_string()],
                 active_index: 0,
+                tab_workspaces: Vec::new(),
+                active_workspace: None,
             };
             assert!(save_session(&path, &attempt).is_err(), "{invalid}");
             assert_eq!(load_session(&path).expect("load"), original, "{invalid}");
@@ -608,6 +648,27 @@ mod tests {
         let loaded = load_session(&path).expect("load");
         assert_eq!(loaded.tabs, vec![legacy.to_string()]);
         assert_eq!(loaded.active_url(), legacy);
+        assert!(loaded.tab_workspaces.is_empty());
+        assert_eq!(loaded.active_workspace, None);
+        fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn workspaces_round_trip_and_sanitize_unknown_ids() {
+        let path = unique_temp_path();
+        let session = Session {
+            tabs: vec![
+                "https://example.com/".to_string(),
+                "https://twitch.tv/".to_string(),
+            ],
+            active_index: 1,
+            tab_workspaces: vec!["work".to_string(), "invalid-ws".to_string()],
+            active_workspace: Some("GAMING".to_string()),
+        };
+        save_session(&path, &session).expect("save");
+        let loaded = load_session(&path).expect("load");
+        assert_eq!(loaded.tab_workspaces, vec!["work", "general"]);
+        assert_eq!(loaded.active_workspace.as_deref(), Some("gaming"));
         fs::remove_file(&path).ok();
     }
 }

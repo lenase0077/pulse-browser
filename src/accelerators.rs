@@ -25,6 +25,7 @@ pub enum AcceleratorAction {
     Home,
     CycleTab(isize),
     SelectTabIndex(usize),
+    SelectWorkspace(&'static str),
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -77,6 +78,16 @@ pub fn classify_accelerator(
             0xBB | 0x6B => Some(AcceleratorAction::ZoomIn), // + / =
             0xBD | 0x6D => Some(AcceleratorAction::ZoomOut), // -
             0x30 | 0x60 => Some(AcceleratorAction::ZoomReset), // 0
+            _ => None,
+        };
+    }
+
+    if ctrl && alt && !shift {
+        return match vk {
+            0x31 => Some(AcceleratorAction::SelectWorkspace("general")),
+            0x32 => Some(AcceleratorAction::SelectWorkspace("gaming")),
+            0x33 => Some(AcceleratorAction::SelectWorkspace("work")),
+            0x34 => Some(AcceleratorAction::SelectWorkspace("study")),
             _ => None,
         };
     }
@@ -258,6 +269,22 @@ mod tests {
         assert_eq!(
             classify_accelerator(b'B' as u32, true, false, true, false),
             Some(AcceleratorAction::ToggleBookmarksBar)
+        );
+        assert_eq!(
+            classify_accelerator(b'1' as u32, true, true, false, false),
+            Some(AcceleratorAction::SelectWorkspace("general"))
+        );
+        assert_eq!(
+            classify_accelerator(b'2' as u32, true, true, false, false),
+            Some(AcceleratorAction::SelectWorkspace("gaming"))
+        );
+        assert_eq!(
+            classify_accelerator(b'3' as u32, true, true, false, false),
+            Some(AcceleratorAction::SelectWorkspace("work"))
+        );
+        assert_eq!(
+            classify_accelerator(b'4' as u32, true, true, false, false),
+            Some(AcceleratorAction::SelectWorkspace("study"))
         );
     }
 }

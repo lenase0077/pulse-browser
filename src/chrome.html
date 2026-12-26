@@ -109,6 +109,65 @@
       filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pulse-red) 60%, transparent));
     }
 
+    /* Compact Opera GX-style workspace switcher inside the tabstrip. */
+    .workspace-bar {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin: 0 6px 4px 0;
+      padding: 2px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .ws-btn {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      border: 0;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--pulse-text-subtle);
+      background: transparent;
+      transition: background-color 110ms ease, color 110ms ease;
+    }
+    .ws-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+    }
+    .ws-btn[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--pulse-red) 18%, rgba(255, 255, 255, 0.05));
+      color: #f8fafc;
+    }
+    .ws-btn[aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      left: 7px;
+      right: 7px;
+      bottom: 1px;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--pulse-red);
+    }
+    .tab-menu-bar .action-select {
+      flex: 0 0 auto;
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--pulse-steel-5);
+      border-radius: 5px;
+      background: var(--pulse-steel-2);
+      color: var(--pulse-text);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    @media (max-width: 560px) {
+      .workspace-bar { gap: 1px; margin-right: 3px; padding: 1px; }
+      .ws-btn { width: 21px; height: 22px; }
+    }
+
     .tabstrip .command-trigger {
       flex: 0 0 auto;
       width: 34px;
@@ -2553,6 +2612,12 @@
   </div>
   <nav class="tabstrip" aria-label="Tabs">
     <button type="button" class="tabstrip-brand" data-action="home" aria-label="Pulse Home" title="Start page (Alt+Home)"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="workspace-bar" id="workspace-bar" role="group" aria-label="Workspaces">
+      <button type="button" class="ws-btn" data-workspace="general" aria-label="General workspace" aria-pressed="true" title="General (Ctrl+Alt+1)"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.8" fill="currentColor" fill-opacity="0.14"/><path d="M3.5 10h13M10 3.2c1.8 2 2.8 4.4 2.8 6.8s-1 4.8-2.8 6.8c-1.8-2-2.8-4.4-2.8-6.8s1-4.8 2.8-6.8z"/></svg></button>
+      <button type="button" class="ws-btn" data-workspace="gaming" aria-label="Gaming workspace" aria-pressed="false" title="Gaming (Ctrl+Alt+2)"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="15" height="8.5" rx="4" fill="currentColor" fill-opacity="0.14"/><path d="M6.5 8.8v3M5 10.3h3M12.8 9.6h.01M14.7 11h.01"/></svg></button>
+      <button type="button" class="ws-btn" data-workspace="work" aria-label="Work workspace" aria-pressed="false" title="Work (Ctrl+Alt+3)"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6.5" width="14" height="9.5" rx="2" fill="currentColor" fill-opacity="0.14"/><path d="M7.2 6.5V5a1.5 1.5 0 0 1 1.5-1.5h2.6A1.5 1.5 0 0 1 12.8 5v1.5M3 10.5h14"/></svg></button>
+      <button type="button" class="ws-btn" data-workspace="study" aria-label="Study workspace" aria-pressed="false" title="Study (Ctrl+Alt+4)"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.2h5.2a2 2 0 0 1 1.8 1.2 2 2 0 0 1 1.8-1.2H17v10h-5.2a2 2 0 0 0-1.8 1.2 2 2 0 0 0-1.8-1.2H3z" fill="currentColor" fill-opacity="0.14"/><path d="M10 6.4v10"/></svg></button>
+    </div>
     <div class="tab-items" id="tab-items" role="tablist" aria-label="Open tabs"></div>
     <button class="tab-new" id="new-tab" type="button" aria-label="New tab" title="New tab (Ctrl+T)"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
     <div class="titlebar-drag" id="titlebar-drag" data-win-drag="true" aria-hidden="true"></div>
@@ -2627,6 +2692,13 @@
       <button type="button" class="action-btn" id="tab-menu-close-others">Close others</button>
       <button type="button" class="action-btn" id="tab-menu-reopen">Reopen closed</button>
       <button type="button" class="action-btn" id="tab-menu-new-window">New window</button>
+      <select class="action-select" id="tab-menu-workspace" aria-label="Move tab to workspace">
+        <option value="">Move to…</option>
+        <option value="general">General</option>
+        <option value="gaming">Gaming</option>
+        <option value="work">Work</option>
+        <option value="study">Study</option>
+      </select>
       <button type="button" class="action-btn" id="tab-menu-close-tab">Close</button>
       <span class="tab-menu-spacer" aria-hidden="true"></span>
       <button type="button" id="tab-menu-close" aria-label="Close tab menu" title="Close tab menu (Esc)">&#10005;</button>
@@ -2932,6 +3004,9 @@
       const tabMenuCloseOthers = document.getElementById('tab-menu-close-others');
       const tabMenuReopen = document.getElementById('tab-menu-reopen');
       const tabMenuNewWindow = document.getElementById('tab-menu-new-window');
+      const tabMenuWorkspace = document.getElementById('tab-menu-workspace');
+      const workspaceBar = document.getElementById('workspace-bar');
+      let activeWorkspace = 'general';
       const tabMenuCloseTab = document.getElementById('tab-menu-close-tab');
       const tabMenuClose = document.getElementById('tab-menu-close');
       const reloadButton = document.getElementById('reload-button');
@@ -3320,11 +3395,42 @@
             : null;
 
         tabs = Array.isArray(next) ? next : [];
-        tabItems.replaceChildren(...tabs.map(renderTab));
+        const visibleTabs = tabs.filter(t => (t && t.workspace ? t.workspace : 'general') === activeWorkspace);
+        const listToRender = visibleTabs.length > 0 ? visibleTabs : tabs;
+        tabItems.replaceChildren(...listToRender.map(renderTab));
         const activeEl = tabItems.querySelector?.('.tab.is-active');
         activeEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         restoreFocus(snapshot);
       };
+      window.setWorkspaces = state => {
+        if (!state || typeof state !== 'object') return;
+        activeWorkspace = typeof state.active === 'string' && state.active ? state.active : 'general';
+        const counts = {};
+        if (Array.isArray(state.items)) {
+          for (const item of state.items) {
+            if (item && item.id) counts[item.id] = Number(item.count) || 0;
+          }
+        }
+        const shortcutMap = { general: '1', gaming: '2', work: '3', study: '4' };
+        const labelMap = { general: 'General', gaming: 'Gaming', work: 'Work', study: 'Study' };
+        if (workspaceBar) {
+          workspaceBar.querySelectorAll('[data-workspace]').forEach(btn => {
+            const id = btn.dataset.workspace;
+            const n = counts[id] || 0;
+            btn.setAttribute('aria-pressed', String(id === activeWorkspace));
+            btn.title = `${labelMap[id] || id} (${n} ${n === 1 ? 'tab' : 'tabs'}) — Ctrl+Alt+${shortcutMap[id] || ''}`;
+          });
+        }
+        const visibleTabs = tabs.filter(t => (t && t.workspace ? t.workspace : 'general') === activeWorkspace);
+        if (visibleTabs.length > 0) {
+          tabItems.replaceChildren(...visibleTabs.map(renderTab));
+        }
+      };
+      if (workspaceBar) {
+        workspaceBar.querySelectorAll('[data-workspace]').forEach(btn => {
+          btn.addEventListener('click', () => send('workspace.select', btn.dataset.workspace));
+        });
+      }
 
       window.setAddress = (value, force) => {
         const next = typeof value === 'string' ? value : '';
@@ -3904,6 +4010,17 @@
       if (tabMenuCloseOthers) tabMenuCloseOthers.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('close_others', id); });
       if (tabMenuReopen) tabMenuReopen.addEventListener('click', () => { setOpenPanel(''); send('reopen_closed', ''); });
       if (tabMenuNewWindow) tabMenuNewWindow.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); send('tab.move_to_new_window', id); });
+      if (tabMenuWorkspace) {
+        tabMenuWorkspace.addEventListener('change', () => {
+          const ws = tabMenuWorkspace.value;
+          const id = contextTabId || '';
+          tabMenuWorkspace.value = '';
+          if (ws && id) {
+            setOpenPanel('');
+            send('tab.move_workspace', `${id}:${ws}`);
+          }
+        });
+      }
       if (tabMenuCloseTab) tabMenuCloseTab.addEventListener('click', () => { const id = contextTabId || ''; setOpenPanel(''); if (id) send('close', id); });
       if (tabMenuClose) tabMenuClose.addEventListener('click', () => { setOpenPanel(''); focusActiveTab(); });
       if (addressBadge) {
@@ -4469,6 +4586,10 @@
           });
         }
         allItems.push(
+          { kind: 'ACTION', title: 'Workspace: General', meta: 'Ctrl+Alt+1', closes: true, run: () => send('workspace.select', 'general') },
+          { kind: 'ACTION', title: 'Workspace: Gaming', meta: 'Ctrl+Alt+2', closes: true, run: () => send('workspace.select', 'gaming') },
+          { kind: 'ACTION', title: 'Workspace: Work', meta: 'Ctrl+Alt+3', closes: true, run: () => send('workspace.select', 'work') },
+          { kind: 'ACTION', title: 'Workspace: Study', meta: 'Ctrl+Alt+4', closes: true, run: () => send('workspace.select', 'study') },
           { kind: 'ACTION', title: 'New tab', meta: 'Ctrl+T', closes: true, run: () => send('add', '') },
           { kind: 'ACTION', title: 'New window', meta: 'Ctrl+N', closes: true, run: () => send('window.new', '') },
           { kind: 'ACTION', title: 'New private tab', meta: 'Ctrl+Shift+N', closes: true, run: () => send('add_private', '') },
@@ -4970,6 +5091,14 @@
       });
 
       document.addEventListener('keydown', event => {
+        if (event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey) {
+          const wsKeys = { '1': 'general', '2': 'gaming', '3': 'work', '4': 'study' };
+          if (wsKeys[event.key]) {
+            event.preventDefault();
+            send('workspace.select', wsKeys[event.key]);
+            return;
+          }
+        }
         if (event.ctrlKey && !event.altKey && !event.metaKey) {
           const key = event.key.toLowerCase();
           if (event.shiftKey && key === 't') {

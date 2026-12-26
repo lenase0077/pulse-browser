@@ -189,6 +189,62 @@ struct TabState<'a> {
     audible: bool,
     muted: bool,
     favicon: &'a str,
+    workspace: &'static str,
+}
+
+/// Built-in Opera GX-style tab workspaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum WorkspaceId {
+    #[default]
+    General,
+    Gaming,
+    Work,
+    Study,
+}
+
+impl WorkspaceId {
+    const ALL: [Self; 4] = [Self::General, Self::Gaming, Self::Work, Self::Study];
+
+    fn parse_id(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "general" => Some(Self::General),
+            "gaming" => Some(Self::Gaming),
+            "work" => Some(Self::Work),
+            "study" => Some(Self::Study),
+            _ => None,
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Gaming => "gaming",
+            Self::Work => "work",
+            Self::Study => "study",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Gaming => "Gaming",
+            Self::Work => "Work",
+            Self::Study => "Study",
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct WorkspaceItem {
+    id: &'static str,
+    label: &'static str,
+    count: usize,
+}
+
+#[derive(Serialize)]
+struct WorkspaceState {
+    active: &'static str,
+    items: Vec<WorkspaceItem>,
 }
 
 #[derive(Serialize)]
@@ -436,6 +492,9 @@ struct App {
     settings_open: bool,
     settings_ready: bool,
     pending_settings_section: Option<&'static str>,
+    active_workspace: WorkspaceId,
+    tab_workspaces: HashMap<TabId, WorkspaceId>,
+    workspace_last_tab: HashMap<WorkspaceId, TabId>,
     drawer_width: u32,
     /// Tab model. The active tab is tracked by [`TabId`], never by index.
     tabs: Tabs,
@@ -2322,12 +2381,32 @@ impl App {
                     .get(&tab.id())
                     .map(String::as_str)
                     .unwrap_or(""),
+                workspace: self.tab_workspace(tab.id()).id(),
             })
             .collect();
         let Ok(json) = serde_json::to_string(&states) else {
             return;
         };
-        let _ = chrome.evaluate_script(&format!("window.setTabs?.({json})"));
+        let ws_items: Vec<WorkspaceItem> = WorkspaceId::ALL
+            .into_iter()
+            .map(|ws| WorkspaceItem {
+                id: ws.id(),
+                label: ws.label(),
+                count: self
+                    .tabs
+                    .iter()
+                    .filter(|t| self.tab_workspace(t.id()) == ws)
+                    .count(),
+            })
+            .collect();
+        let ws_state = WorkspaceState {
+            active: self.active_workspace.id(),
+            items: ws_items,
+        };
+        let ws_script = serde_json::to_string(&ws_state)
+            .map(|ws_json| format!("; window.setWorkspaces?.({ws_json})"))
+            .unwrap_or_default();
+        let _ = chrome.evaluate_script(&format!("window.setTabs?.({json}){ws_script}"));
     }
 
     fn push_address(&self, force: bool) {
@@ -2649,6 +2728,7 @@ impl App {
         let previous_active = self.tabs.active_id();
         let id = self.tabs.add(HOME);
         self.private_tabs.insert(id);
+        self.tab_workspaces.insert(id, self.active_workspace);
         let page = match self.create_page(id, HOME, false) {
             Ok(page) => page,
             Err(error) => {
@@ -3055,9 +3135,11 @@ impl App {
             return Err("refusing a tab with an unsafe URL".to_string());
         }
         let id = self.tabs.add(url);
+        self.tab_workspaces.insert(id, self.active_workspace);
         let page = match self.create_page(id, url, false) {
             Ok(page) => page,
             Err(error) => {
+                self.tab_workspaces.remove(&id);
                 let _ = self.tabs.close(id);
                 clear_history_safety_disabled(&mut self.history_safety_disabled, id);
                 return Err(error);
@@ -3082,9 +3164,11 @@ impl App {
         }
         let previous_active = self.tabs.active_id();
         let id = self.tabs.add(url);
+        self.tab_workspaces.insert(id, self.active_workspace);
         let page = match self.create_page(id, url, false) {
             Ok(page) => page,
             Err(error) => {
+                self.tab_workspaces.remove(&id);
                 let _ = self.tabs.close(id);
                 clear_history_safety_disabled(&mut self.history_safety_disabled, id);
                 return Err(error);
@@ -3152,10 +3236,113 @@ impl App {
             #[cfg(windows)]
             let _ = privacy_webview::resume(page);
         }
+        let target_ws = self.tab_workspace(id);
+        self.active_workspace = target_ws;
+        self.workspace_last_tab.insert(target_ws, id);
         self.settings_open = false;
         self.sync_visibility();
         self.push_ui(true);
         Ok(())
+    }
+
+    fn tab_workspace(&self, id: TabId) -> WorkspaceId {
+        self.tab_workspaces
+            .get(&id)
+            .copied()
+            .unwrap_or(WorkspaceId::General)
+    }
+
+    /// Switches to `next` workspace without reloading any page: background tabs
+    /// in the previous workspace are frozen via WebView2 `TrySuspend` (0% CPU)
+    /// and woken instantaneously via `Resume` when switching back.
+    fn select_workspace(&mut self, next: WorkspaceId) {
+        if self.settings_open {
+            self.settings_open = false;
+        }
+        if self.active_workspace == next {
+            self.relayout();
+            self.sync_visibility();
+            return;
+        }
+        let prev_ws = self.active_workspace;
+        let prev_active = self.tabs.active_id();
+        self.workspace_last_tab.insert(prev_ws, prev_active);
+
+        // Freeze non-pinned, non-audible loaded tabs in the outgoing workspace.
+        let to_suspend: Vec<TabId> = self
+            .tabs
+            .iter()
+            .map(|t| t.id())
+            .filter(|id| {
+                self.tab_workspace(*id) == prev_ws
+                    && self.pages.contains_key(id)
+                    && !self.pinned_tabs.contains(id)
+                    && !self.audible_tabs.contains(id)
+                    && !self.suspended_tabs.contains(id)
+            })
+            .collect();
+        for id in to_suspend {
+            if let Some(page) = self.pages.get(&id) {
+                self.suspended_tabs.insert(id);
+                #[cfg(windows)]
+                {
+                    let proxy = self.proxy.clone();
+                    let res = privacy_webview::try_suspend(page, move |ok| {
+                        let _ = proxy.send_event(BrowserEvent::TabSuspended { tab: id, ok });
+                    });
+                    if res.is_err() {
+                        self.suspended_tabs.remove(&id);
+                    }
+                }
+            }
+        }
+
+        self.active_workspace = next;
+        let candidate = self
+            .workspace_last_tab
+            .get(&next)
+            .copied()
+            .filter(|id| self.tabs.contains(*id) && self.tab_workspace(*id) == next)
+            .or_else(|| {
+                self.tabs
+                    .iter()
+                    .find(|t| self.tab_workspace(t.id()) == next)
+                    .map(|t| t.id())
+            });
+
+        if let Some(target_id) = candidate {
+            if let Err(error) = self.select_tab(target_id) {
+                eprintln!("Could not activate workspace tab: {error}");
+            }
+        } else if let Err(error) = self.open_tab(HOME) {
+            eprintln!("Could not open workspace home tab: {error}");
+        }
+        self.push_performance();
+        self.save_session();
+        self.focus_active_page();
+    }
+
+    fn move_tab_to_workspace(&mut self, id: TabId, target: WorkspaceId) {
+        if !self.tabs.contains(id) {
+            return;
+        }
+        self.tab_workspaces.insert(id, target);
+        if id == self.tabs.active_id() && target != self.active_workspace {
+            let stay_in_current = self
+                .tabs
+                .iter()
+                .find(|t| t.id() != id && self.tab_workspace(t.id()) == self.active_workspace)
+                .map(|t| t.id());
+            if let Some(other_id) = stay_in_current {
+                let _ = self.select_tab(other_id);
+            } else {
+                self.active_workspace = target;
+                self.workspace_last_tab.insert(target, id);
+            }
+        }
+        self.push_tabs();
+        self.save_session();
+        self.set_status(&format!("Moved tab to {}", target.label()));
     }
 
     /// Closes a tab. Returns false for an unknown id or the last remaining tab
@@ -3181,8 +3368,24 @@ impl App {
         // the page webview; `NavigationSubscription::drop` removes both tokens.
         let closed_url = self.tabs.get(id).map(|tab| tab.url().to_string());
         let was_private = self.private_tabs.contains(&id);
+        let closed_ws = self.tab_workspace(id);
         if !self.tabs.close(id) {
             return false;
+        }
+        self.tab_workspaces.remove(&id);
+        self.workspace_last_tab.retain(|_, tid| *tid != id);
+        if was_active {
+            let same_ws = self
+                .tabs
+                .iter()
+                .find(|t| self.tab_workspace(t.id()) == closed_ws)
+                .map(|t| t.id());
+            if let Some(next_in_ws) = same_ws {
+                let _ = self.tabs.select(next_in_ws);
+                self.active_workspace = closed_ws;
+            } else {
+                self.active_workspace = self.tab_workspace(self.tabs.active_id());
+            }
         }
         if !was_private && let Some(url) = closed_url {
             push_closed_tab(&mut self.closed_tabs, &url);
@@ -3328,6 +3531,7 @@ impl App {
     fn build_session_snapshot(&self) -> Option<(PathBuf, Session)> {
         let path = self.session_path.as_ref()?;
         let mut persisted_tabs = Vec::new();
+        let mut persisted_workspaces = Vec::new();
         let mut active_index = 0usize;
         let active_id = self.tabs.active_id();
         for tab in self.tabs.iter() {
@@ -3338,6 +3542,7 @@ impl App {
                 active_index = persisted_tabs.len();
             }
             persisted_tabs.push(tab.url().to_string());
+            persisted_workspaces.push(self.tab_workspace(tab.id()).id().to_string());
         }
         if persisted_tabs.is_empty() {
             return None;
@@ -3347,6 +3552,8 @@ impl App {
             Session {
                 tabs: persisted_tabs,
                 active_index,
+                tab_workspaces: persisted_workspaces,
+                active_workspace: Some(self.active_workspace.id().to_string()),
             },
         ))
     }
@@ -4153,6 +4360,20 @@ impl App {
                     }) {
                         self.set_status(&error);
                     }
+                }
+            }
+            "workspace.select" => {
+                if let Some(ws) = WorkspaceId::parse_id(&command.value) {
+                    self.select_workspace(ws);
+                }
+            }
+            "tab.move_workspace" => {
+                let mut parts = command.value.splitn(2, ':');
+                if let (Some(id_raw), Some(ws_raw)) = (parts.next(), parts.next())
+                    && let (Some(id), Some(ws)) =
+                        (parse_tab_id(id_raw), WorkspaceId::parse_id(ws_raw))
+                {
+                    self.move_tab_to_workspace(id, ws);
                 }
             }
             "settings.ready" => {
@@ -5117,6 +5338,11 @@ impl ApplicationHandler<BrowserEvent> for App {
                             "{{\"action\":\"prefs.set_bookmarks_bar\",\"value\":\"{next}\"}}"
                         ));
                     }
+                    A::SelectWorkspace(ws_id) => {
+                        if let Some(ws) = WorkspaceId::parse_id(ws_id) {
+                            self.select_workspace(ws);
+                        }
+                    }
                     A::TogglePanel(panel) => {
                         if panel == "customize" && self.current_layout() == LayoutMode::Top {
                             if self.settings_open {
@@ -5423,14 +5649,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(data_directory.join("session.json"))
     };
     let mut tabs = Tabs::new(launch.initial_url.as_deref().unwrap_or(HOME));
+    let mut restored_tab_workspaces: HashMap<TabId, WorkspaceId> = HashMap::new();
+    let mut restored_active_workspace = WorkspaceId::General;
     if let Some(path) = &session_path {
         match session::load_session(path) {
             Ok(saved) => {
+                let saved_ws = saved.tab_workspaces;
+                let saved_active_ws = saved.active_workspace;
                 tabs = tabs_from_restored(saved.tabs);
                 let _ = tabs.select_index(saved.active_index);
+                for (idx, tab) in tabs.iter().enumerate() {
+                    let ws = saved_ws
+                        .get(idx)
+                        .and_then(|s| WorkspaceId::parse_id(s))
+                        .unwrap_or(WorkspaceId::General);
+                    restored_tab_workspaces.insert(tab.id(), ws);
+                }
+                restored_active_workspace = saved_active_ws
+                    .as_deref()
+                    .and_then(WorkspaceId::parse_id)
+                    .unwrap_or_else(|| {
+                        restored_tab_workspaces
+                            .get(&tabs.active_id())
+                            .copied()
+                            .unwrap_or(WorkspaceId::General)
+                    });
                 if let Some(url) = &launch.initial_url {
                     let id = tabs.add(url);
                     let _ = tabs.select(id);
+                    restored_tab_workspaces.insert(id, restored_active_workspace);
                 }
             }
             Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -5504,6 +5751,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings_open: false,
         settings_ready: false,
         pending_settings_section: None,
+        active_workspace: restored_active_workspace,
+        tab_workspaces: restored_tab_workspaces,
+        workspace_last_tab: HashMap::new(),
         drawer_width: initial_drawer_width,
         tabs,
         pages: HashMap::new(),
@@ -6639,5 +6889,14 @@ mod tests {
                 initial_url: None,
             }
         );
+    }
+
+    #[test]
+    fn workspace_ids_parse_and_round_trip() {
+        for ws in WorkspaceId::ALL {
+            assert_eq!(WorkspaceId::parse_id(ws.id()), Some(ws));
+            assert_eq!(WorkspaceId::parse_id(&ws.id().to_uppercase()), Some(ws));
+        }
+        assert_eq!(WorkspaceId::parse_id("unknown"), None);
     }
 }
