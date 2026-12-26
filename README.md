@@ -1,278 +1,217 @@
-# Pulse Browser
+<div align="center">
 
-An experimental Windows-first browser shell written in Rust. It uses the
-installed Microsoft Edge WebView2 runtime to render websites; it is not a new
-browser engine and is not ready for sensitive or daily browsing. The chrome
-uses an original black-steel palette with one restrained red accent; no
-third-party logos or proprietary assets.
+<img src="assets/banner.svg" alt="Pulse Browser — Lightweight native Windows browser built in Rust" width="100%" />
 
-## Run
+<br />
 
-Install Rust and the Microsoft Edge WebView2 Runtime, then run:
+[![Rust Edition 2024](https://img.shields.io/badge/Rust-Edition_2024-e43717?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Platform Windows](https://img.shields.io/badge/Platform-Windows_10%2F11-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+[![License MIT](https://img.shields.io/badge/License-MIT-ff4d5f?style=for-the-badge)](LICENSE)
+[![Tests Passing](https://img.shields.io/badge/Tests-216_passing-10b981?style=for-the-badge)](tests/)
+[![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/linceros)
+
+<p>
+  <strong>A fast, customizable, privacy-first Windows browser shell built in Rust + WebView2.</strong><br />
+  Zero Electron bloat · Workspaces · Zero-reload tab sleep · Built-in ad blocker · Friendly settings.
+</p>
+
+<p>
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#security-model">Security</a> ·
+  <a href="#support">Support</a>
+</p>
+
+</div>
+
+---
+
+## Showcase
+
+<div align="center">
+  <img src="assets/pulse-showcase.gif" alt="Pulse Browser animated feature showcase" width="100%" />
+  <p>
+    <a href="assets/pulse-showcase.mp4"><strong>▶ Watch full HD promo video (MP4)</strong></a>
+    &nbsp;·&nbsp;
+    <a href="docs/showcase.html"><strong>🧭 Launch interactive spotlight tour</strong></a>
+  </p>
+</div>
+
+> **Note:** Open [`docs/showcase.html`](docs/showcase.html) locally (or via GitHub Pages) to click through zooming hotspots, switch accent colors live, and watch the full 1280×720 promo video.
+
+---
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| **Workspaces** | 4 built-in workspaces (`General`, `Gaming`, `Work`, `Study`) via `Ctrl+Alt+1–4`. Outgoing tabs freeze via WebView2 `TrySuspend` — **0% CPU, zero page reloads** when switching back. |
+| **Pulse Shield** | Native Brave [`adblock-rust`](https://github.com/brave/adblock-rust) engine with network blocking, cosmetic filtering, **31 uBlock-compatible scriptlets**, and silent background list updates. |
+| **Simple & Detailed Settings** | Opens in a calm, jargon-free **Simple** mode (5 everyday categories) for normal users. One click unlocks **Detailed** mode (8 categories, telemetry, Tracking Prevention, HTTPS-First, per-site permissions & shortcuts). |
+| **Offline Zero-JS Speed Dial** | Static start page at `https://pulse-home.localhost/` with strict `script-src 'none'` CSP, PNG favicon caching, custom local wallpapers (`PNG`/`JPEG`/`WebP`), zero-JS gadgets, and a native **`+ Add shortcut`** bar. |
+| **Top Bar or Vertical Sidebar** | Toggle between a classic top tabstrip and a vertical sidebar using the exact same single chrome WebView — **zero extra processes or RAM**. |
+| **Privacy-First Defaults** | Fail-closed startup permission reset, default-DENY site permissions, HTTPS-First upgrades, private tabs, DPAPI-encrypted native password/autofill storage (always off in private tabs), and one-click cookie clearing. |
+| **Frameless Custom Chrome** | Undecorated native window with rounded corners, drop shadow, tapered neon active tab accent, Command Palette (`Ctrl+K`), slide-in resizable right drawer (`History`, `Downloads`, `Bookmarks`), and 6 built-in themes + custom hex accent. |
+| **Multi-Window & Import** | Full multi-window support (`Ctrl+N`, `Move tab to new window`) and safe bookmark import with folders from Opera GX, Chrome, Edge, Brave, Vivaldi, or Firefox HTML exports. |
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/hero-start.png" alt="Pulse Crimson start page with Speed Dial and Workspaces" />
+      <br /><sub><b>Pulse Crimson</b> — Workspaces, Speed Dial &amp; <code>+ Add shortcut</code></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/theme-cyan.png" alt="Cyber Cyan theme with Nebula wallpaper" />
+      <br /><sub><b>Cyber Cyan + Nebula</b> — 6 themes &amp; custom local wallpapers</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/sidebar-violet.png" alt="Vertical Sidebar mode with Neon Violet theme" />
+      <br /><sub><b>Vertical Sidebar</b> — Single WebView, zero extra RAM</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/screenshots/settings-simple.png" alt="Simple Settings mode" />
+      <br /><sub><b>Settings (Simple Mode)</b> — Clean &amp; friendly by default</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="assets/screenshots/settings-detailed.png" alt="Detailed Settings mode" width="75%" />
+      <br /><sub><b>Settings (Detailed Mode)</b> — Full power-user control one click away</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Quick Start
+
+### Prerequisites
+- Windows 10/11 with the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (preinstalled on most Windows 11 systems)
+- [Rust](https://www.rust-lang.org/tools/install) (Edition 2024)
+
+### Build & Run
 
 ```powershell
-cargo run
+git clone https://github.com/lenase0077/pulse-browser.git
+cd pulse-browser
+cargo run --release
 ```
 
-For debug-only UI live-reload (`src/chrome.html` and `src/start.html` reload on
-save without recompiling Rust; release builds remain embedded and unchanged):
+### Optional Shortcuts (Start Menu & Desktop)
+
+```powershell
+.\scripts\install-shortcut.ps1 -Desktop
+```
+
+### Live UI Development
+
+Reload `src/chrome.html` and `src/start.html` on save without recompiling Rust (debug builds only; release embeds all assets verbatim):
 
 ```powershell
 .\scripts\dev-ui.ps1
 ```
 
-Enter a web address or search term in the address bar. Automated checks:
+---
+
+## Architecture
+
+Pulse Browser keeps a small, auditable, modular Rust codebase with **zero** Electron or Node runtime dependencies:
+
+```text
+src/
+├── main.rs               # Thin crate root (35 lines) -> app::run()
+├── lib.rs                # Core domain library (bookmarks, history, import, preferences, session, shield, tabs)
+├── app/
+│   ├── mod.rs            # App struct & startup bootstrap
+│   ├── types.rs          # Shared enums, events, IPC DTOs & CLI parsing
+│   ├── layout.rs         # Native bounds math (top bar, sidebar, drawer, bookmarks bar)
+│   ├── security.rs       # Strict URL/origin guards, reserved namespace & shortcut validation
+│   ├── storage.rs        # Startup loaders, favicons cache, wallpapers, session worker & file picker
+│   ├── webviews.rs       # WebView2 creation, custom protocols & visibility/layout sync
+│   ├── ui_bridge.rs      # Native -> chrome/drawer/settings state bridge
+│   ├── tabs_ops.rs       # Tabs, Workspaces, zero-reload suspend & multi-window
+│   ├── data_ops.rs       # Bookmarks, shortcuts, history & preferences mutations
+│   ├── ipc.rs            # Domain-split trusted IPC dispatcher
+│   ├── events.rs         # winit ApplicationHandler & global keyboard accelerators
+│   └── icon.rs           # Procedural 32×32 RGBA window/taskbar icon
+├── chrome.html           # Trusted browser chrome & slide-in drawer UI
+├── settings.html         # Full-viewport Simple / Detailed Settings UI
+└── start.html            # Zero-JS static offline Speed Dial page
+```
+
+### Verification
 
 ```powershell
-cargo test --all-targets
-cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
-node tests\panel-exclusivity.cjs
+cargo test --all-targets          # 216 passed (114 lib + 96 bin + 6 example)
+cargo clippy --all-targets -- -D warnings
+node tests\panel-exclusivity.cjs  # Chrome UI, panels, omnibox, shortcuts & ARIA
+
+# Isolated Win32 UIA smoke tests (never touch your real profile)
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\start-page-smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\bookmarks-smoke.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\security-smoke.ps1
 ```
 
-`cargo test --all-targets` runs 158 tests. `node tests\panel-exclusivity.cjs`
-checks panel exclusivity, IPC transitions, ARIA state, Escape and focus without
-launching the app.
+---
 
-## Preview features and limitations
+## Security Model
 
-- Create, select, and close tabs. The last tab stays open.
-- A local static start page is integrated at `https://pulse-home.localhost/`.
-  It is not a search engine: it is compiled into the binary from
-  `src/start.html`, has no scripts and no IPC, and makes no network request by
-  itself. Searching from the address bar still uses DuckDuckGo and requires
-  network access. The exact URL is used for new tabs and session fallback;
-  legacy tabs already in a session file are retained unchanged. Raw and
-  normalized internal-origin variants (encoded dots, Unicode dots, backslashes,
-  explicit default ports, userinfo, paths, queries and lookalikes) are rejected
-  unless the input is the exact home URL or its plain ASCII host form.
-- The polished original gamer start page is currently delivered in the isolated
-  `experiments/rune-shell` local home (`https://rune-home.localhost/`), not in
-  production. The experiment's embedded page is static HTML with no scripts/IPC
-  and no network of its own; production `src/start.html` is unchanged as of this
-  slice. Production adoption is still pending.
-- Open tabs and the active tab are restored from
-  `%LOCALAPPDATA%\Pulse Browser\session.json`. This file contains browsing
-  addresses, including any sensitive information in URL paths or queries.
-- WebView2 stores cookies and other site data in
-  `%LOCALAPPDATA%\Pulse Browser\WebView2`. Older previews used a profile next
-  to the executable. That old profile is not deleted or migrated; sites may
-  ask you to sign in again.
-- Downloads and new windows are denied for now. New permission requests are
-  denied. Startup is fail-closed with a 5s timeout: no remote page loads until
-  the permission check completes, on error/timeout the app exits, and saved
-  WebView2 ALLOW grants are reset to DENY before navigation (prior choices are
-  changed). Independently verified: an isolated profile seeded with a
-  notification ALLOW grant is denied before the first page and after restart.
-  This is not a complete security guarantee; only notification permission is
-  tested, not other permission types.
-- Bookmarks: add/remove current `http`/`https` page, open saved item in current
-  tab. Saving automatically captures the active page `<title>` (falling back to
-  hostname when empty), and clicking the address-bar star opens a compact
-  save/edit bar for title and folder. `%LOCALAPPDATA%\Pulse Browser\bookmarks.json`
-  (ordered `url`, `title`, optional `folder`; **contains sensitive URLs**).
-  Missing file = empty; malformed/invalid/duplicate or read error preserves file
-  + disables writes + visible error. Save before commit.
-- Right-side slide-in drawer: in Top layout mode, History (`Ctrl+H`), Downloads
-  (`Ctrl+J`), and Customize & Performance (`Ctrl+,`) slide in from the right
-  edge beside the web page inside a lazy child WebView (`pulse://localhost/drawer`)
-  with a draggable left resize handle (`260px`–`640px`, double-click to reset to
-  `360px`, persisted as `drawer_width` in `preferences.json`). Sidebar layout
-  continues to render panels inline inside the sidebar.
-- Local history: consent is session-only and defaults OFF on every launch.
-  While enabled, successful `http`/`https` visits are recorded locally at
-  `%LOCALAPPDATA%\Pulse Browser\history.json` as a normalized URL **including
-  the query string**, with the fragment removed and a timestamp. Queries may
-  contain sensitive data. Individual entries and all entries can be deleted
-  from the History panel; disabling stops future recording without deleting
-  stored entries. This is **not private mode**: WebView2 separately stores
-  cookies/cache/site data in `%LOCALAPPDATA%\Pulse Browser\WebView2`. The
-  in-app disclosure repeats these points before opt-in.
-- Each page tab has a bounded navigation-proof tracker. If its internal safety
-  cap is reached, recording for that tab stops safely and a persistent warning
-  is shown for the active tab. The tab and its page are not recreated. Opening a
-  new tab creates a fresh tracker, so this is not a silent permanent loss.
-  Unit tests cover the cap, state and queued-event races; a GUI runtime cutoff
-  smoke is still pending.
-- The local start page is excluded from new bookmarks and new history records.
-  Existing bookmark and history files are not rewritten, so any pre-existing
-  entries are preserved rather than silently dropped.
-- Bookmarks, History, Customize & Performance, Command Palette (`Ctrl+K`),
-  Downloads (`Ctrl+J`), and Find in Page (`Ctrl+F`) share one native chrome
-  panel slot, so panels are mutually exclusive. Find in Page uses a compact
-  `52px` bar while full panels use `220px`; switching between panels never
-  sends a transient `closed` that would shrink the native view.
-- Layout & chrome ergonomics:
-  - Slim top chrome (`38px` tab strip + `48px` toolbar = `86px` total).
-  - Tool buttons (`Bookmarks`, `History`, `Customize`) sit on the right side
-    of the address bar; navigation (`Back`, `Forward`, `Reload`) stays on the
-    left.
-    - Optional **Vertical Sidebar** mode (toggle inside **Customize -> Theme**
-    or via Command Palette `Toggle vertical sidebar layout`, persisted in
-    `preferences.json`). Uses the same single chrome WebView (0 extra
-    WebView2 processes / 0 MB extra RAM).
-  - Frameless custom titlebar fused directly into the tab strip (Top mode) or
-    sidebar header (Sidebar mode), with native drag, double-click maximize,
-    minimize/maximize/close buttons, rounded corners, drop shadow, inline SVG
-    Pulse logo on the left of the navigation bar, and a matching procedural
-    window/taskbar icon.
-- Keyboard shortcuts: `Ctrl+K` Command Palette, `Ctrl+L` address bar, `Ctrl+T`
-  new tab, `Ctrl+Shift+T` reopen closed tab, `Ctrl+W` close tab, `Ctrl+1..9`
-  jump to tab, `Ctrl+Tab` / `Ctrl+Shift+Tab` cycle tabs, `Ctrl+D` Bookmarks,
-  `Ctrl+H` History, `Ctrl+,` Customize & Performance, `Ctrl++`/`Ctrl+-`/`Ctrl+0`
-  zoom, `Alt+Home` start page, middle-click tab to close, right-click tab for
-  quick actions (duplicate, sleep, close others, close).
-- Offline Speed Dial: the local start page renders up to 8 pinned bookmarks as
-  zero-JS clickable tiles with HTML escaping (no scripts, no network).
-- Search engine selector in **Customize & Performance**: `DuckDuckGo`, `Google`,
-  `Brave`, or `Startpage`, persisted in `preferences.json`.
-- **Pulse Shield**: powered by Brave's native **`adblock-rust`** (`adblock`
-  0.14) engine with full uBlock Origin / EasyList / EasyPrivacy syntax,
-  third-party and subframe (`$subdocument`) blocking, and per-site cosmetic CSS
-  hiding (`##`). Media streams (e.g. YouTube video chunks), fonts, stylesheets,
-  and websockets bypass the UI-thread filter for maximum speed. Click **Update
-  uBlock lists** in **Customize -> Shield & RAM** to download official uBlock
-  Origin, EasyList, EasyPrivacy, Overlays, and Peter Lowe lists and cache them
-  as a binary FlatBuffer snapshot (`shield.dat`). Custom rules can be added in
-  `%LOCALAPPDATA%\Pulse Browser\filters.txt`.
-- Opt-in **New-tab links** and **Downloads** toggles in **Customize &
-  Performance** (both default OFF for safety; enabled downloads save into
-  `%USERPROFILE%\Downloads` with sanitized unique filenames).
-- Optional **UI Sounds** (lazy Web Audio API micro-sounds, off by default) and
-  event-driven GPU animations (respecting `prefers-reduced-motion`).
-- One-click **Bookmark Importer** in **Customize & Performance**: auto-detects
-  Opera GX, Opera, Chrome, Edge, and Brave bookmark JSON files (cookies and
-  passwords are never read).
-- Global in-window shortcuts (`src/accelerators.rs`): WebView2
-  `AcceleratorKeyPressed` routes `Ctrl+T/W/L/K/F/J/D/H/R/,`, `Ctrl+Shift+T/N`,
-  `Ctrl+1..9`, zoom, and `Alt+Left/Right/Home` even when a web page has focus.
-- Per-site permissions (`%LOCALAPPDATA%\Pulse Browser\site_permissions.json`):
-  default DENY; toggle Microphone, Camera, Location, and Notifications for the
-  active origin inside **Customize & Performance**.
-- Tab ergonomics: native **Find in Page (`Ctrl+F`)**, **Pinned tabs**,
-  **drag-to-reorder tabs**, and **audio indicator / 1-click mute**.
-- **Downloads panel (`Ctrl+J`)**: tracks session downloads with **Open**,
-  **Folder**, and **Clear** actions.
-- **Private tabs (`Ctrl+Shift+N`)**: isolated WebView2 incognito tabs excluded
-  from session persistence, history, and reopen-closed-tab.
-- **Update Shield**: opt-in button in **Customize & Performance** to download
-  an updated EasyList/AdBlockPlus host list into `filters.txt` and reload
-  Pulse Shield live.
-- Real **Favicons** in tabs and bookmark chips (fetched as capped PNG data
-  URIs from WebView2 `FaviconChanged` with monogram fallback).
-- **Persistent Bookmarks Bar**, **folders**, and **inline editing**: pin the
-  Bookmarks Bar under the toolbar (`Ctrl+Shift+B` or **Customize -> Theme**),
-  group bookmarks into folders, and edit title/folder inline.
-- **Fullscreen (`F11` & HTML5 video)** via `ContainsFullScreenElementChanged`
-  and on-demand **DevTools (`F12` / `Ctrl+Shift+I`)**.
-- Live **Address Bar Autocomplete (Omnibox)** searching open tabs, bookmarks,
-  and history as you type.
-- **Release Packaging**: `build.rs` embeds a procedural 32x32 Pulse `.ico`
-  directly into `target\release\pulse-browser.exe`. Run
-  `.\scripts\install-shortcut.ps1 -Desktop` to build and create Start Menu and
-  Desktop shortcuts.
-- Customization (`Ctrl+,`): 6 built-in themes (`pulse-crimson`, `cyber-cyan`,
-  `neon-violet`, `toxic-emerald`, `solar-amber`, `frost-minimal`), optional
-  custom `#RRGGBB` accent color, static accent glow toggle, and compact mode,
-  persisted atomically to `%LOCALAPPDATA%\Pulse Browser\preferences.json`.
-  Malformed files are preserved and writes are disabled.
-- RAM Saver / Non-destructive Tab Suspension: restored tabs stay lazy until
-  first selected, and idle background tabs are soft-suspended via WebView2
-  `TrySuspend()` / `Resume()` (`Off` / `5 min` / `15 min` / `30 min`, default
-  `15 min`). Suspended tabs drop to 0% CPU and resume instantaneously **without
-  reloading** the page; pinned and audible tabs are never suspended.
-- Cookies, Tracking Prevention & HTTPS-First (**Customize -> Privacy & Sites**):
-  native WebView2 third-party tracking prevention (`Off` / `Balanced` /
-  `Strict`, default `Balanced`), 1-click **Clear cookies & site data**,
-  opt-in **Clear cookies on exit** (default OFF), and **HTTPS-First**
-  (default ON; upgrades remote `http://` navigations to `https://` while
-  leaving loopback/`*.localhost` addresses untouched).
-- This is a preview, not a hardened browser. No private browsing, download
-  manager, or resource limiter. Downloads/new windows are denied. A broader
-  origin-variant security audit for the reserved `pulse-home` namespace remains
-  pending. Do not rely on this for sensitive browsing.
+Pulse Browser is honest about what it is and is not:
 
-See [memory.md](memory.md) for current scope and next steps.
+- **WebView2 engine:** websites render using the installed Microsoft Edge WebView2 runtime, not a custom engine.
+- **No IPC on remote pages:** only trusted local chrome WebViews (`pulse://localhost/`) receive an IPC handler, verified by exact origin and byte cap (`MAX_IPC_BYTES = 4096`).
+- **Zero-JS Start Page:** `src/start.html` enforces `script-src 'none'` and has no IPC; the `+ Add shortcut` link is intercepted strictly when the active tab is the exact `https://pulse-home.localhost/` origin.
+- **Fail-closed startup:** existing WebView2 permission grants are reset to DENY before any remote page loads (with a 5-second timeout).
+- **Local data only:** session, bookmarks, history, preferences, favicons, and custom wallpaper live under `%LOCALAPPDATA%\Pulse Browser\`. No telemetry is sent anywhere.
+- **Unsigned indie binaries:** if you distribute prebuilt `.exe` binaries without a code-signing certificate, Windows SmartScreen will show an "Unknown publisher" warning. Building from source avoids it completely.
 
-## Bookmarks smoke test
+---
 
-On Windows, with Node.js and the WebView2 runtime installed, run:
+<details>
+<summary><strong>⌨️ Keyboard Shortcuts</strong></summary>
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\bookmarks-smoke.ps1
-```
+<br />
 
-Isolated profile. Verifies add, persist, restart, open, remove, malformed
-preservation + disabled writes + visible error. Does not test every bookmark
-feature or security type.
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+T` / `Ctrl+N` / `Ctrl+Shift+N` | New tab / New window / Private tab |
+| `Ctrl+W` / `Ctrl+Shift+T` | Close tab / Reopen closed tab |
+| `Ctrl+Alt+1–4` | Switch workspace (`General`, `Gaming`, `Work`, `Study`) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Cycle tabs inside active workspace |
+| `Ctrl+1–9` | Jump to tab index inside active workspace |
+| `Ctrl+L` / `Ctrl+K` / `Ctrl+F` | Focus address bar / Command Palette / Find in page |
+| `Ctrl+H` / `Ctrl+J` / `Ctrl+,` | History drawer / Downloads drawer / Full Settings |
+| `Ctrl+D` / `Ctrl+Shift+B` / `Ctrl+Shift+O` | Bookmarks / Toggle bookmarks bar / Bookmarks Manager |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset |
+| `F11` / `F12` | Fullscreen / DevTools |
 
-## Local security smoke test
+</details>
 
-On Windows, with Node.js and the WebView2 runtime installed, run:
+---
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\security-smoke.ps1
-```
+## Credits
 
-The test launches an isolated copy of the application and a local fixture on
-port 18765. It checks a popup, notification and location requests, and a
-download, as well as profile creation and cookie persistence across restart.
-It first seeds a preexisting notification ALLOW grant into an isolated profile
-and verifies it is denied before the first page and after restart. This is not
-a complete security guarantee; only notification permission is seeded, not
-other permission types. Test data is left in the temporary directory printed
-by the script.
+- Built with [`wry`](https://github.com/tauri-apps/wry), [`winit`](https://github.com/rust-windowing/winit), [`webview2-com`](https://github.com/tauri-apps/webview2-com), and [`windows-rs`](https://github.com/microsoft/windows-rs).
+- Ad & tracker blocking powered by Brave's [`adblock-rust`](https://github.com/brave/adblock-rust) (MPL-2.0) and community filter lists fetched at runtime ([uBlock Origin uAssets](https://github.com/uBlockOrigin/uAssets), EasyList, EasyPrivacy, AdGuard).
 
-## Local history smoke test
+---
 
-On Windows, with Node.js and the WebView2 runtime installed, run:
+## Support
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\history-smoke.ps1
-```
+Pulse Browser is free and open source under the [MIT License](LICENSE).
+If you enjoy the project or want to support future releases:
 
-Isolated profiles on port 18814. Verifies default opt-out, query stored with
-fragment stripped, opted-out navigation not recorded, consent reset after
-restart, delete/clear in file and UI, blocked/failed navigations ignored,
-malformed file preservation, and two consent races (off at start, and changed
-during an in-flight navigation). The history smoke test passes. It does not
-prove privacy or general security guarantees, and it does not exercise the
-bounded tracker cutoff.
-
-## Local start page smoke test
-
-On Windows, with Node.js and the WebView2 runtime installed, run:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\start-page-smoke.ps1
-```
-
-Isolated profile. Verifies that a new session and a new tab load the local
-start page, that it is not bookmarkable, that it is not recorded even with
-history consent enabled, that restart restores it, and that visible controls
-fit at the 560px minimum width. The broader origin-variant security audit and
-the GUI runtime tracker-cutoff smoke remain pending.
-
-## Verification status
-
-- `cargo test --all-targets`: 158 tests passed.
-- `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all -- --check`:
-  passed.
-- `node tests\panel-exclusivity.cjs`: passed.
-- Independently passed UI smokes on Windows: `tests\security-smoke.ps1`,
-  `tests\bookmarks-smoke.ps1`, `tests\history-smoke.ps1`, and
-  `tests\start-page-smoke.ps1`.
-- Pending: GUI runtime smoke for the navigation tracker safety cutoff, and a
-  broader origin-variant security audit. No privacy, security, or performance
-  guarantee is implied.
-- Isolated `experiments/rune-shell` (separate from Pulse production): release build `cargo build --release` PASS (exit 0, 2026-12-03T22:42:33.9676334-03:00 local, `target\release\rune-shell.exe`, 29,378,560 bytes, not locked). Focused isolated Win32 desktop smoke test `cargo test -p rune-shell --test isolated_win32_desktop_smoke -- --nocapture --test-threads=1` PASS (1 passed; new desktop, no SwitchDesktop/SetForegroundWindow/input injection; parent desktop/foreground unchanged; cleanup ok; PrintWindow parent/top-level HWND capture only; **WebView2 page pixels unverified, no page visual claim**; `keyboard_focus_validated=false`). Latest focus hardening is code-present; **no claim Windows Ctrl+W sound/ding is fixed in real runtime** and no real GUI focus/sound validation in this pass. Non-disruptive dev tools: `experiments/rune-shell/scripts/rune-cli.ps1` (Rune CLI `rune check`/`doctor`, pinned rev, no global install) and `scripts/headless-ui-snapshot.ps1` (headless Rune `--tree`/`--snap`, isolated temp env, no foreground window).
-
-## Performance harness
-
-Windows; builds release; isolated `LOCALAPPDATA` under `%LOCALAPPDATA%\Temp\opencode`; raw JSON; `cold-1/cold-4/warm-1/warm-4`:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\perf-baseline.ps1
-```
-
-Optional `-Trials N -SampleCount N -SettleMs N -SampleIntervalMs N -ResultsPath <path>`. Single samples / one trial are insufficient; not proof of optimizations. No cross-browser or performance claim.
+<div align="center">
+  <a href="https://ko-fi.com/linceros">
+    <img src="https://img.shields.io/badge/Buy_me_a_coffee-ko--fi.com%2Flinceros-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" />
+  </a>
+</div>

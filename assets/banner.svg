@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="Pulse Browser — Fast, native Windows browser built in Rust">
+  <defs>
+    <radialGradient id="glow-top" cx="50%" cy="0%" r="72%">
+      <stop offset="0%" stop-color="#ff4d5f" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#ff4d5f" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#090a0f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-emblem" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#ff4d5f" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ff4d5f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d0f17"/>
+      <stop offset="50%" stop-color="#090a0f"/>
+      <stop offset="100%" stop-color="#11131d"/>
+    </linearGradient>
+    <linearGradient id="scanline" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ff4d5f" stop-opacity="0"/>
+      <stop offset="30%" stop-color="#ff4d5f" stop-opacity="0.8"/>
+      <stop offset="50%" stop-color="#ff8a96" stop-opacity="1"/>
+      <stop offset="70%" stop-color="#ff4d5f" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#ff4d5f" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="title-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="70%" stop-color="#eef2f7"/>
+      <stop offset="100%" stop-color="#ffc2c8"/>
+    </linearGradient>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse">
+      <path d="M 44 0 L 0 0 0 44" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <clipPath id="card-clip">
+      <rect x="0" y="0" width="1200" height="300" rx="20" ry="20"/>
+    </clipPath>
+    <style>
+      .heartbeat {
+        stroke-dasharray: 220;
+        stroke-dashoffset: 220;
+        animation: beat 2.6s ease-in-out infinite;
+      }
+      .pulse-ring {
+        transform-origin: 185px 150px;
+        animation: ring-pulse 2.6s ease-in-out infinite;
+      }
+      .scan {
+        animation: scan-move 4.2s ease-in-out infinite;
+      }
+      .dot-live {
+        animation: live-blink 2s ease-in-out infinite;
+      }
+      @keyframes beat {
+        0% { stroke-dashoffset: 220; opacity: 0.45; }
+        45% { stroke-dashoffset: 0; opacity: 1; }
+        75% { stroke-dashoffset: 0; opacity: 0.85; }
+        100% { stroke-dashoffset: -220; opacity: 0.35; }
+      }
+      @keyframes ring-pulse {
+        0%, 100% { transform: scale(1); opacity: 0.35; }
+        50% { transform: scale(1.16); opacity: 0.72; }
+      }
+      @keyframes scan-move {
+        0%, 100% { transform: translateX(-280px); opacity: 0.65; }
+        50% { transform: translateX(280px); opacity: 1; }
+      }
+      @keyframes live-blink {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .heartbeat, .pulse-ring, .scan, .dot-live { animation: none; stroke-dashoffset: 0; }
+      }
+    </style>
+  </defs>
+
+  <g clip-path="url(#card-clip)">
+    <rect width="1200" height="300" fill="url(#bg-grad)"/>
+    <rect width="1200" height="300" fill="url(#grid)"/>
+    <rect width="1200" height="300" fill="url(#glow-top)"/>
+
+    <!-- Emblem aura -->
+    <circle class="pulse-ring" cx="185" cy="150" r="98" fill="url(#glow-emblem)"/>
+
+    <!-- Outer diamond -->
+    <path d="M185 78 L257 150 L185 222 L113 150 Z" fill="#131620" stroke="#ff4d5f" stroke-width="3.5" stroke-linejoin="round"/>
+    <path d="M185 94 L241 150 L185 206 L129 150 Z" fill="none" stroke="#ff4d5f" stroke-opacity="0.28" stroke-width="1.5"/>
+
+    <!-- Animated heartbeat waveform -->
+    <path d="M138 150 H161 L172 119 L188 182 L201 136 L211 150 H232"
+          fill="none" stroke="#ff4d5f" stroke-opacity="0.26" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path class="heartbeat" d="M138 150 H161 L172 119 L188 182 L201 136 L211 150 H232"
+          fill="none" stroke="#ff6a78" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Brand eyebrow -->
+    <g transform="translate(308, 92)">
+      <circle class="dot-live" cx="6" cy="6" r="4.5" fill="#ff4d5f"/>
+      <text x="20" y="10.5" fill="#94a3b8" font-family="Segoe UI, system-ui, sans-serif" font-size="13" font-weight="700" letter-spacing="2.4">OPEN SOURCE · RUST · WINDOWS</text>
+    </g>
+
+    <!-- Main title -->
+    <text x="306" y="170" fill="url(#title-grad)" font-family="Segoe UI, system-ui, sans-serif" font-size="68" font-weight="800" letter-spacing="-2">Pulse Browser</text>
+
+    <!-- Tagline -->
+    <text x="308" y="210" fill="#c7cfdc" font-family="Segoe UI, system-ui, sans-serif" font-size="19.5" font-weight="500">
+      Lightweight native shell · Workspaces · Zero-reload tab sleep · Built-in ad blocker
+    </text>
+
+    <!-- Feature pills -->
+    <g transform="translate(308, 232)" font-family="Consolas, monospace" font-size="12" font-weight="600">
+      <rect x="0" y="0" width="118" height="26" rx="13" fill="#171a24" stroke="#343a46"/>
+      <text x="59" y="17" text-anchor="middle" fill="#e2e8f0">adblock-rust</text>
+
+      <rect x="128" y="0" width="108" height="26" rx="13" fill="#171a24" stroke="#343a46"/>
+      <text x="182" y="17" text-anchor="middle" fill="#e2e8f0">31 scriptlets</text>
+
+      <rect x="246" y="0" width="104" height="26" rx="13" fill="#171a24" stroke="#343a46"/>
+      <text x="298" y="17" text-anchor="middle" fill="#e2e8f0">216 tests</text>
+
+      <rect x="360" y="0" width="134" height="26" rx="13" fill="#171a24" stroke="#ff4d5f" stroke-opacity="0.5"/>
+      <text x="427" y="17" text-anchor="middle" fill="#ff8a96">0-JS Start Page</text>
+    </g>
+
+    <!-- Animated bottom accent line -->
+    <rect x="0" y="296" width="1200" height="4" fill="#1f2433"/>
+    <rect class="scan" x="260" y="295" width="680" height="5" fill="url(#scanline)"/>
+  </g>
+
+  <!-- Outer subtle frame -->
+  <rect x="1" y="1" width="1198" height="298" rx="19" ry="19" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5"/>
+</svg>

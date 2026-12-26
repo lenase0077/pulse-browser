@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse Browser — Interactive Showcase</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08090d;
+      --surface: #11131b;
+      --surface-2: #171a24;
+      --line: rgba(255, 255, 255, 0.09);
+      --text: #f3f5f8;
+      --muted: #9aa5b8;
+      --accent: #ff4d5f;
+      --accent-hot: #ff7583;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      background:
+        radial-gradient(ellipse 60% 42% at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 68%),
+        var(--bg);
+      color: var(--text);
+      font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    header {
+      width: min(100%, 1240px);
+      margin: 0 auto;
+      padding: 18px 24px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .brand svg { color: var(--accent); filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent)); }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .theme-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(17, 19, 27, 0.8);
+    }
+    .theme-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+      transition: transform 140ms ease, border-color 140ms ease;
+    }
+    .theme-dot:hover { transform: scale(1.15); }
+    .theme-dot[aria-pressed="true"] { border-color: #ffffff; transform: scale(1.12); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 34px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font: 600 12.5px/1 inherit;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .btn:hover { border-color: var(--accent); background: var(--surface-2); }
+    .btn-accent {
+      border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+      background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    }
+
+    main {
+      width: min(100%, 1240px);
+      margin: 0 auto;
+      padding: 6px 24px 28px;
+      flex: 1 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .stage-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1280 / 760;
+      overflow: hidden;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: #090a0f;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    }
+    .camera {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-origin: center center;
+      transition: transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+    .camera img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+      user-select: none;
+    }
+    .hotspot {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      margin: -14px 0 0 -14px;
+      border-radius: 50%;
+      border: 2px solid #ffffff;
+      background: var(--accent);
+      color: #ffffff;
+      font: 800 12px/1 inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+      animation: pulse-spot 2s infinite;
+      transition: transform 150ms ease;
+    }
+    .hotspot:hover { transform: scale(1.18); }
+    .hotspot[aria-pressed="true"] {
+      background: #ffffff;
+      color: var(--accent);
+      transform: scale(1.22);
+    }
+    @keyframes pulse-spot {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 65%, transparent); }
+      70% { box-shadow: 0 0 0 14px transparent; }
+      100% { box-shadow: 0 0 0 0 transparent; }
+    }
+
+    .scene-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .scene-pill {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--muted);
+      font: 600 12px/1 inherit;
+      cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+    }
+    .scene-pill:hover { color: var(--text); }
+    .scene-pill[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+      color: #ffffff;
+    }
+
+    aside.card {
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: linear-gradient(180deg, rgba(23, 26, 36, 0.88), rgba(14, 16, 24, 0.92));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .step-badge {
+      align-self: flex-start;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      color: var(--accent-hot);
+      font: 700 11px/1 "Cascadia Mono", Consolas, monospace;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    aside h2 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+    aside p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+    .tour-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .tour-controls .btn-wide {
+      grid-column: 1 / -1;
+      justify-content: center;
+    }
+    .step-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 4px;
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+    }
+    .step-item {
+      text-align: left;
+      padding: 7px 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font: 500 12.5px/1.3 inherit;
+      cursor: pointer;
+    }
+    .step-item:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
+    .step-item[aria-current="step"] {
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    dialog#video-modal {
+      width: min(92vw, 960px);
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #090a0f;
+      color: var(--text);
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.75);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.72); backdrop-filter: blur(6px); }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      font-weight: 700;
+    }
+    video { width: 100%; display: block; background: #000; }
+
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <path d="M12 2L22 12L12 22L2 12Z" fill="none" stroke="currentColor" stroke-width="2.1"/>
+        <path d="M7 12h2.4l1.6-4 2.2 8 1.5-4H17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>Pulse Browser — Interactive Tour</span>
+    </div>
+    <div class="header-actions">
+      <div class="theme-dots" role="group" aria-label="Accent color switcher">
+        <button type="button" class="theme-dot" data-accent="#ff4d5f" data-hot="#ff7583" style="background:#ff4d5f" aria-label="Crimson" aria-pressed="true"></button>
+        <button type="button" class="theme-dot" data-accent="#22d3ee" data-hot="#67e8f9" style="background:#22d3ee" aria-label="Cyan" aria-pressed="false"></button>
+        <button type="button" class="theme-dot" data-accent="#a855f7" data-hot="#c084fc" style="background:#a855f7" aria-label="Violet" aria-pressed="false"></button>
+        <button type="button" class="theme-dot" data-accent="#10b981" data-hot="#34d399" style="background:#10b981" aria-label="Emerald" aria-pressed="false"></button>
+        <button type="button" class="theme-dot" data-accent="#f59e0b" data-hot="#fbbf24" style="background:#f59e0b" aria-label="Amber" aria-pressed="false"></button>
+      </div>
+      <button type="button" class="btn btn-accent" id="open-video">Watch Promo Video</button>
+      <a class="btn" href="https://github.com/lenase0077/pulse-browser" target="_blank" rel="noopener">GitHub</a>
+      <a class="btn" href="https://ko-fi.com/linceros" target="_blank" rel="noopener">Support on Ko-fi</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage-wrap">
+      <div class="stage">
+        <div class="camera" id="camera">
+          <img id="stage-img" src="../assets/screenshots/hero-start.png" alt="Pulse Browser showcase">
+          <div id="hotspots"></div>
+        </div>
+      </div>
+      <div class="scene-pills" role="group" aria-label="Quick views">
+        <button type="button" class="scene-pill" data-jump="0" aria-pressed="true">Start Page</button>
+        <button type="button" class="scene-pill" data-jump="4" aria-pressed="false">Cyan Theme</button>
+        <button type="button" class="scene-pill" data-jump="5" aria-pressed="false">Vertical Sidebar</button>
+        <button type="button" class="scene-pill" data-jump="6" aria-pressed="false">Simple Settings</button>
+        <button type="button" class="scene-pill" data-jump="7" aria-pressed="false">Detailed Settings</button>
+      </div>
+    </div>
+
+    <aside class="card" aria-live="polite">
+      <span class="step-badge" id="step-badge">1 / 8</span>
+      <h2 id="step-title">Meet Pulse Browser</h2>
+      <p id="step-desc"></p>
+      <div class="tour-controls">
+        <button type="button" class="btn" id="btn-prev">← Prev</button>
+        <button type="button" class="btn btn-accent" id="btn-next">Next →</button>
+        <button type="button" class="btn btn-wide" id="btn-auto">▶ Auto-play Tour</button>
+      </div>
+      <div class="step-list" id="step-list"></div>
+    </aside>
+  </main>
+
+  <dialog id="video-modal">
+    <div class="modal-head">
+      <span>Pulse Browser — Promo Showcase</span>
+      <button type="button" class="btn" id="close-video">Close</button>
+    </div>
+    <video id="promo-video" controls playsinline preload="metadata" poster="../assets/screenshots/hero-start.png">
+      <source src="../assets/pulse-showcase.mp4" type="video/mp4">
+    </video>
+  </dialog>
+
+  <script>
+    (() => {
+      'use strict';
+      const STEPS = [
+        {
+          label: 'Overview',
+          title: 'Meet Pulse Browser',
+          desc: 'A lightweight, open-source Windows browser shell written in Rust. Zero Electron bloat, modular architecture, and 216 automated tests.',
+          img: '../assets/screenshots/hero-start.png',
+          scale: 1, x: 0, y: 0,
+          spots: [
+            { x: 7.5, y: 2.8, step: 1, label: 'Workspaces' },
+            { x: 18, y: 2.8, step: 2, label: 'Refined tab' },
+            { x: 83, y: 8.2, step: 3, label: 'Pulse Shield' },
+            { x: 76, y: 76, step: 3, label: 'Add shortcut' }
+          ]
+        },
+        {
+          label: 'Workspaces',
+          title: 'Instant Workspaces',
+          desc: 'Switch between General, Gaming, Work, and Study (Ctrl+Alt+1–4). Outgoing tabs are frozen via WebView2 TrySuspend with zero page reloads.',
+          img: '../assets/screenshots/hero-start.png',
+          scale: 2.15, x: 35, y: 40,
+          spots: [{ x: 7.5, y: 3.1, step: 1, label: 'Workspaces bar' }]
+        },
+        {
+          label: 'Refined Tab Accent',
+          title: 'Tapered Neon Tab Edge',
+          desc: 'The active tab blends into the toolbar with a tapered neon gradient top bar, rounded frame, and clean title rendering.',
+          img: '../assets/screenshots/hero-start.png',
+          scale: 2.35, x: 28, y: 40,
+          spots: [{ x: 18.2, y: 2.6, step: 2, label: 'Active tab' }]
+        },
+        {
+          label: 'Speed Dial & Shield',
+          title: 'Zero-JS Speed Dial & + Add shortcut',
+          desc: 'A static offline start page with strict script-src \'none\' CSP. Click + Add shortcut to pin any domain via a trusted native bar.',
+          img: '../assets/screenshots/hero-start.png',
+          scale: 1.55, x: -16, y: -18,
+          spots: [{ x: 76, y: 76, step: 3, label: 'Add shortcut' }]
+        },
+        {
+          label: 'Cyber Cyan Theme',
+          title: '6 Themes & Local Wallpapers',
+          desc: 'Instant palette switching (Crimson, Cyan, Violet, Emerald, Amber, Frost) plus custom local PNG/JPEG/WebP wallpapers with blur and dim sliders.',
+          img: '../assets/screenshots/theme-cyan.png',
+          scale: 1, x: 0, y: 0,
+          spots: [{ x: 45, y: 28, step: 4, label: 'Theme accent' }]
+        },
+        {
+          label: 'Vertical Sidebar',
+          title: 'Vertical Sidebar Mode',
+          desc: 'Move tabs, workspaces, and navigation to the left edge using the exact same single chrome WebView — zero extra RAM.',
+          img: '../assets/screenshots/sidebar-violet.png',
+          scale: 1.35, x: 24, y: 12,
+          spots: [{ x: 9.5, y: 28, step: 5, label: 'Sidebar tabs' }]
+        },
+        {
+          label: 'Simple Settings',
+          title: 'Simple Mode by Default',
+          desc: 'Settings open in a calm 5-section layout with plain-English labels — zero intimidating rule counts or jargon for everyday users.',
+          img: '../assets/screenshots/settings-simple.png',
+          scale: 1.15, x: -6, y: 8,
+          spots: [{ x: 84, y: 16, step: 7, label: 'Switch to Detailed' }]
+        },
+        {
+          label: 'Detailed Settings',
+          title: 'Detailed Power-User Mode',
+          desc: 'One click unlocks all 8 categories: telemetry stats, filter lists, Tracking Prevention, HTTPS-First, per-site permissions, DPAPI autofill & shortcuts.',
+          img: '../assets/screenshots/settings-detailed.png',
+          scale: 1.15, x: -6, y: 8,
+          spots: [{ x: 84, y: 16, step: 6, label: 'Back to Simple' }]
+        }
+      ];
+
+      let current = 0;
+      let timer = null;
+      const camera = document.getElementById('camera');
+      const img = document.getElementById('stage-img');
+      const hotspots = document.getElementById('hotspots');
+      const badge = document.getElementById('step-badge');
+      const title = document.getElementById('step-title');
+      const desc = document.getElementById('step-desc');
+      const stepList = document.getElementById('step-list');
+      const autoBtn = document.getElementById('btn-auto');
+
+      stepList.replaceChildren(...STEPS.map((s, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'step-item';
+        b.textContent = `${idx + 1}. ${s.label}`;
+        b.addEventListener('click', () => { stopAuto(); go(idx); });
+        return b;
+      }));
+
+      function go(index) {
+        current = (index + STEPS.length) % STEPS.length;
+        const s = STEPS[current];
+        if (!img.getAttribute('src').endsWith(s.img.replace('../', ''))) {
+          img.src = s.img;
+        }
+        camera.style.transform = `scale(${s.scale}) translate(${s.x}%, ${s.y}%)`;
+        badge.textContent = `${current + 1} / ${STEPS.length}`;
+        title.textContent = s.title;
+        desc.textContent = s.desc;
+
+        hotspots.replaceChildren(...(s.spots || []).map((sp, i) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'hotspot';
+          btn.style.left = `${sp.x}%`;
+          btn.style.top = `${sp.y}%`;
+          btn.title = sp.label;
+          btn.setAttribute('aria-label', sp.label);
+          btn.setAttribute('aria-pressed', String(sp.step === current));
+          btn.textContent = String(i + 1);
+          btn.addEventListener('click', () => { stopAuto(); go(sp.step); });
+          return btn;
+        }));
+
+        Array.from(stepList.children).forEach((el, idx) => {
+          if (idx === current) el.setAttribute('aria-current', 'step');
+          else el.removeAttribute('aria-current');
+        });
+        document.querySelectorAll('.scene-pill').forEach(pill => {
+          pill.setAttribute('aria-pressed', String(Number(pill.dataset.jump) === current));
+        });
+      }
+
+      function stopAuto() {
+        if (timer) { clearInterval(timer); timer = null; }
+        autoBtn.textContent = '▶ Auto-play Tour';
+      }
+
+      document.getElementById('btn-prev').addEventListener('click', () => { stopAuto(); go(current - 1); });
+      document.getElementById('btn-next').addEventListener('click', () => { stopAuto(); go(current + 1); });
+      autoBtn.addEventListener('click', () => {
+        if (timer) { stopAuto(); return; }
+        autoBtn.textContent = '⏸ Pause Tour';
+        timer = setInterval(() => go(current + 1), 3200);
+      });
+      document.querySelectorAll('.scene-pill').forEach(pill => {
+        pill.addEventListener('click', () => { stopAuto(); go(Number(pill.dataset.jump)); });
+      });
+
+      document.querySelectorAll('.theme-dot').forEach(dot => {
+        dot.addEventListener('click', () => {
+          document.documentElement.style.setProperty('--accent', dot.dataset.accent);
+          document.documentElement.style.setProperty('--accent-hot', dot.dataset.hot);
+          document.querySelectorAll('.theme-dot').forEach(d => d.setAttribute('aria-pressed', String(d === dot)));
+        });
+      });
+
+      document.addEventListener('keydown', e => {
+        if (document.getElementById('video-modal').open) return;
+        if (e.key === 'ArrowRight') { stopAuto(); go(current + 1); }
+        else if (e.key === 'ArrowLeft') { stopAuto(); go(current - 1); }
+      });
+
+      const modal = document.getElementById('video-modal');
+      const video = document.getElementById('promo-video');
+      document.getElementById('open-video').addEventListener('click', () => { stopAuto(); modal.showModal(); video.play().catch(() => {}); });
+      document.getElementById('close-video').addEventListener('click', () => { video.pause(); modal.close(); });
+      modal.addEventListener('click', e => { if (e.target === modal) { video.pause(); modal.close(); } });
+
+      go(0);
+    })();
+  </script>
+</body>
+</html>
