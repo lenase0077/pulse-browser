@@ -389,8 +389,19 @@ impl ApplicationHandler<BrowserEvent> for App {
             BrowserEvent::PopupBlocked => {
                 self.set_status("Popup blocked — enable New-tab links in Customize (Ctrl+,)");
             }
-            BrowserEvent::DownloadBlocked => {
-                self.set_status("Download blocked — enable Downloads in Customize (Ctrl+,)");
+            BrowserEvent::DownloadBlocked { tab, filename, url } => {
+                if tab == self.tabs.active_id()
+                    && let Some(chrome) = &self.chrome
+                {
+                    let payload = serde_json::json!({
+                        "filename": filename,
+                        "url": url,
+                    });
+                    if let Ok(json) = serde_json::to_string(&payload) {
+                        let _ =
+                            chrome.evaluate_script(&format!("window.showDownloadPrompt?.({json})"));
+                    }
+                }
             }
             BrowserEvent::DownloadStarted { id, filename, path } => {
                 self.downloads.insert(

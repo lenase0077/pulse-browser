@@ -336,7 +336,11 @@ pub(super) enum BrowserEvent {
     /// Popup blocked while new-tab links are disabled.
     PopupBlocked,
     /// Download blocked while downloads are disabled.
-    DownloadBlocked,
+    DownloadBlocked {
+        tab: TabId,
+        filename: String,
+        url: String,
+    },
     /// Opt-in download started into the Downloads directory.
     DownloadStarted {
         id: u64,

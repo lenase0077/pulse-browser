@@ -5189,11 +5189,29 @@
         const label = typeof payload.label === 'string' && payload.label ? payload.label : payload.permission;
         let host = payload.origin;
         try { host = new URL(payload.origin).host || payload.origin; } catch {}
-        pendingPermPrompt = { origin: payload.origin, permission: payload.permission, label };
+        pendingPermPrompt = { mode: 'permission', origin: payload.origin, permission: payload.permission, label };
         if (permPromptText) {
           permPromptText.textContent = `${host} wants to use your ${label}`;
           permPromptText.title = payload.origin;
         }
+        if (permPromptAllow) permPromptAllow.textContent = 'Allow';
+        if (permPromptAllowReload) permPromptAllowReload.hidden = false;
+        if (permPromptBlock) permPromptBlock.textContent = 'Block';
+        setOpenPanel('permission-prompt');
+      };
+      window.showDownloadPrompt = payload => {
+        if (isDrawerSurface || isTitlebarSurface) return;
+        if (!payload || typeof payload.filename !== 'string') return;
+        const filename = payload.filename || 'file';
+        const url = typeof payload.url === 'string' ? payload.url : '';
+        pendingPermPrompt = { mode: 'download', filename, url };
+        if (permPromptText) {
+          permPromptText.textContent = `Download blocked: ${filename}`;
+          permPromptText.title = url;
+        }
+        if (permPromptAllow) permPromptAllow.textContent = 'Allow downloads (always)';
+        if (permPromptAllowReload) permPromptAllowReload.hidden = true;
+        if (permPromptBlock) permPromptBlock.textContent = 'Keep blocked';
         setOpenPanel('permission-prompt');
       };
       const respondPermissionPrompt = (allowed, reload) => {
@@ -5201,6 +5219,12 @@
         pendingPermPrompt = null;
         setOpenPanel('');
         if (!pending) return;
+        if (pending.mode === 'download') {
+          if (allowed) {
+            send('downloads.allow_global', pending.url || '');
+          }
+          return;
+        }
         send('site_perm.respond', JSON.stringify({
           origin: pending.origin,
           permission: pending.permission,

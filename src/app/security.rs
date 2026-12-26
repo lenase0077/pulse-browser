@@ -154,6 +154,26 @@ pub(super) fn add_command_allowed(raw: &str, url: &str) -> bool {
     }
 }
 
+/// Gate for URLs allowed to start a user-confirmed download.
+/// Permits `http`/`https` (excluding reserved start-page namespace and userinfo),
+/// `blob:` wrapping a permitted `http`/`https` origin, and `data:` URLs.
+pub(super) fn is_allowed_download_url(value: &str) -> bool {
+    if is_reserved_start_namespace(value) {
+        return false;
+    }
+    if is_page_url(value) {
+        return true;
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with("data:") {
+        return true;
+    }
+    if let Some(inner) = lower.strip_prefix("blob:").map(|_| &value[5..]) {
+        return !is_reserved_start_namespace(inner) && is_page_url(inner);
+    }
+    false
+}
+
 /// Gate for every URL that may enter the tab model: typed addresses, webview
 /// navigations and URLs restored from persistence. Exact raw `START_PAGE_URL`
 /// is the only reserved form accepted; raw normalization cannot smuggle it.
@@ -1157,6 +1177,27 @@ mod tests {
             sanitize_download_filename(Path::new("archive.tar.gz")),
             "archive.tar.gz"
         );
+    }
+
+    #[test]
+    fn is_allowed_download_url_allows_http_blob_data_and_rejects_unsafe() {
+        assert!(is_allowed_download_url("https://example.com/file.zip"));
+        assert!(is_allowed_download_url("http://127.0.0.1:8080/a.txt"));
+        assert!(is_allowed_download_url(
+            "blob:https://example.com/550e8400-e29b-41d4-a716-446655440000"
+        ));
+        assert!(is_allowed_download_url("data:text/plain;base64,SGVsbG8="));
+        assert!(!is_allowed_download_url("file:///C:/Windows/win.ini"));
+        assert!(!is_allowed_download_url("javascript:alert(1)"));
+        assert!(!is_allowed_download_url("pulse://localhost/"));
+        assert!(!is_allowed_download_url("https://pulse-home.localhost/"));
+        assert!(!is_allowed_download_url(
+            "blob:https://pulse-home.localhost/abc"
+        ));
+        assert!(!is_allowed_download_url("blob:file:///C:/Windows/win.ini"));
+        assert!(!is_allowed_download_url(
+            "https://user:pass@example.com/file.zip"
+        ));
     }
 
     #[test]

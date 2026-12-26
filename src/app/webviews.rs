@@ -46,8 +46,8 @@ use super::layout::{
     chrome_bounds, drawer_bounds, effective_drawer_width, page_bounds, titlebar_bounds,
 };
 use super::security::{
-    classify_new_window_request, is_allowed_page_url, is_chrome_origin, is_chrome_url, is_page_url,
-    is_trusted_auth_popup_url, poll_new_window_gesture, resolve_downloads_dir,
+    classify_new_window_request, is_allowed_download_url, is_allowed_page_url, is_chrome_origin,
+    is_chrome_url, is_trusted_auth_popup_url, poll_new_window_gesture, resolve_downloads_dir,
     sanitize_download_filename, unique_download_path,
 };
 use super::types::{
@@ -195,15 +195,22 @@ impl App {
                 drawer_w,
             ))
             .with_visible(visible)
-            // Downloads stay fail-closed (false) unless user opts in via Customize.
+            // Downloads stay fail-closed (false) until user enables them globally.
             .with_download_started_handler(move |url, suggested_path| {
-                if !allow_downloads.load(Ordering::Relaxed) || !is_page_url(&url) {
-                    let _ = dl_start_proxy.send_event(BrowserEvent::DownloadBlocked);
+                if !is_allowed_download_url(&url) {
+                    return false;
+                }
+                let filename = sanitize_download_filename(suggested_path);
+                if !allow_downloads.load(Ordering::Relaxed) {
+                    let _ = dl_start_proxy.send_event(BrowserEvent::DownloadBlocked {
+                        tab: id,
+                        filename,
+                        url,
+                    });
                     return false;
                 }
                 let dir = resolve_downloads_dir(&downloads_fallback);
                 let _ = std::fs::create_dir_all(&dir);
-                let filename = sanitize_download_filename(suggested_path);
                 let target = unique_download_path(&dir, &filename);
                 let final_name = target
                     .file_name()

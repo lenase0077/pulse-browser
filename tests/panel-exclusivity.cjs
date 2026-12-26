@@ -845,4 +845,17 @@ assert.deepStrictEqual(
   'Block sends site_perm.respond allowed=false'
 );
 
+// One-click global download prompt verification.
+window.showDownloadPrompt({ filename: 'model.glb', url: 'https://example.com/model.glb' });
+assert.strictEqual(all['permission-prompt-panel'].hidden, false, 'download prompt opens');
+assert.strictEqual(all['perm-prompt-allow-reload'].hidden, true, 'download prompt hides Allow & reload');
+assert.strictEqual(all['perm-prompt-allow'].textContent, 'Allow downloads (always)', 'download prompt labels global allow button');
+all['perm-prompt-allow'].dispatch('click');
+assert.strictEqual(all['permission-prompt-panel'].hidden, true, 'Allow downloads hides prompt');
+assert.deepStrictEqual(
+  messages.findLast(m => m.action === 'downloads.allow_global'),
+  { action: 'downloads.allow_global', value: 'https://example.com/model.glb' },
+  'Allow downloads sends downloads.allow_global with URL'
+);
+
 console.log('PASS: panel exclusivity, IPC transitions, ARIA, Escape and focus');

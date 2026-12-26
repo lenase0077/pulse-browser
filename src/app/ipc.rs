@@ -25,7 +25,8 @@ use crate::privacy_webview;
 use super::App;
 use super::security::{
     add_command_allowed, clamp_zoom, clear_history_safety_disabled, clear_middle_button_latch,
-    is_allowed_page_url, parse_tab_id, pop_closed_tab, push_closed_tab,
+    is_allowed_page_url, is_page_url, is_reserved_start_namespace, parse_tab_id, pop_closed_tab,
+    push_closed_tab,
 };
 use super::types::{
     BookmarkEditCommand, BrowserEvent, Command, DrawerPanel, HOME, PanelMode,
@@ -1000,6 +1001,24 @@ impl App {
                     },
                     false,
                 );
+            }
+            "downloads.allow_global" => {
+                self.allow_downloads_flag.store(true, Ordering::Relaxed);
+                self.update_preferences(
+                    |prefs| {
+                        prefs.allow_downloads = true;
+                    },
+                    false,
+                );
+                self.set_status("Downloads enabled globally");
+                let retry_url = value.trim();
+                if !retry_url.is_empty()
+                    && !is_reserved_start_namespace(retry_url)
+                    && is_page_url(retry_url)
+                    && let Some(page) = self.pages.get(&self.tabs.active_id())
+                {
+                    let _ = page.load_url(retry_url);
+                }
             }
             "prefs.set_downloads" => {
                 let Some(enabled) = parse_bool_flag(value) else {
