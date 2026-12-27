@@ -42,9 +42,11 @@ use super::security::{
     permission_check_failed, sanitize_tab_title,
 };
 use super::storage::{MAX_HOST_FAVICONS, save_host_favicons};
+#[cfg(debug_assertions)]
+use super::types::PanelMode;
 use super::types::{
-    BrowserEvent, DownloadRecord, HOME, PERMISSION_CHECK_TIMEOUT, PanelMode,
-    SLEEP_SWEEP_INTERVAL, START_PAGE_URL, WorkspaceId,
+    BrowserEvent, DownloadRecord, HOME, PERMISSION_CHECK_TIMEOUT, SLEEP_SWEEP_INTERVAL,
+    START_PAGE_URL, WorkspaceId,
 };
 
 impl ApplicationHandler<BrowserEvent> for App {
