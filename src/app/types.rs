@@ -430,6 +430,7 @@ pub(super) enum BrowserEvent {
     WallpaperPicked(Option<PathBuf>),
     /// Start page "+ Add shortcut" action clicked while on the exact home URL.
     OpenAddShortcut,
+    ShortcutRemoveRequested(usize),
     /// Folder picker result for installing a Pulse Mod.
     ModFolderPicked(Option<PathBuf>),
     /// Folder picker result for loading an unpacked MV3 extension.

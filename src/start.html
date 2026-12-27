@@ -253,6 +253,41 @@
         0 12px 28px color-mix(in srgb, var(--red) calc(var(--glow-alpha) * 110%), transparent);
       outline: none;
     }
+    .dial-tile {
+      position: relative;
+      display: flex;
+    }
+    .dial-tile > .dial-card {
+      width: 100%;
+    }
+    .dial-remove {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      font-size: 14px;
+      line-height: 1;
+      color: var(--muted);
+      background: rgba(10, 12, 18, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      opacity: 0;
+      transition: opacity 120ms ease, background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .dial-tile:hover .dial-remove,
+    .dial-tile:focus-within .dial-remove {
+      opacity: 1;
+    }
+    .dial-remove:hover {
+      background: var(--red);
+      color: #fff;
+      border-color: transparent;
+    }
     .dial-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     .dial-monogram {
       width: 44px;

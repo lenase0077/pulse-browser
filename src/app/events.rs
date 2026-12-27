@@ -707,6 +707,7 @@ impl ApplicationHandler<BrowserEvent> for App {
                     let _ = chrome.evaluate_script("window.openShortcutAdd?.()");
                 }
             }
+            BrowserEvent::ShortcutRemoveRequested(idx) => self.remove_shortcut_at(idx),
             BrowserEvent::ModFolderPicked(maybe_dir) => {
                 let Some(dir) = maybe_dir else { return };
                 match pulse_browser::mods::install_mod_from_folder(&dir, &self.mods_dir) {

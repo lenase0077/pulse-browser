@@ -16,8 +16,12 @@ use super::types::{BookmarkAddCommand, ShortcutAddCommand};
 
 impl App {
     pub(super) fn add_shortcut(&mut self, value: &str) {
-        if !self.bookmarks_writable {
-            self.set_bookmarks_status("Bookmarks are disabled; file was not changed");
+        if !self.shortcuts_writable {
+            self.set_status("Shortcuts are disabled; file was not changed");
+            return;
+        }
+        if self.shortcuts.len() >= 12 {
+            self.set_status("Speed Dial supports up to 12 shortcuts");
             return;
         }
         let Ok(req) = serde_json::from_str::<ShortcutAddCommand>(value) else {
@@ -29,7 +33,7 @@ impl App {
             return;
         };
         let title = bookmark_title(&normalized, &req.title);
-        let mut next = self.bookmarks.clone();
+        let mut next = self.shortcuts.clone();
         match next.try_add(&normalized, &title) {
             Ok(true) => {}
             Ok(false) => {
@@ -41,18 +45,39 @@ impl App {
                 return;
             }
         }
-        if let Err(error) = next.save(&self.bookmarks_path) {
+        if let Err(error) = next.save(&self.shortcuts_path) {
             self.set_status(&format!("Shortcut not saved: {error}"));
             return;
         }
-        self.bookmarks = next;
-        self.bookmarks_error = None;
-        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
-            *dial = self.bookmarks.bookmarks.clone();
+        self.shortcuts = next;
+        if let Ok(mut dial) = self.speed_dial_shortcuts.write() {
+            *dial = self.shortcuts.bookmarks.clone();
         }
-        self.push_bookmarks();
         self.reload_start_pages();
+        self.spawn_bookmark_favicon_sync();
         self.set_status("Shortcut added to Speed Dial");
+    }
+
+    pub(super) fn remove_shortcut_at(&mut self, index: usize) {
+        if !self.shortcuts_writable {
+            self.set_status("Shortcuts are disabled; file was not changed");
+            return;
+        }
+        if index >= self.shortcuts.len() {
+            return;
+        }
+        let mut next = self.shortcuts.clone();
+        next.bookmarks.remove(index);
+        if let Err(error) = next.save(&self.shortcuts_path) {
+            self.set_status(&format!("Shortcut not removed: {error}"));
+            return;
+        }
+        self.shortcuts = next;
+        if let Ok(mut dial) = self.speed_dial_shortcuts.write() {
+            *dial = self.shortcuts.bookmarks.clone();
+        }
+        self.reload_start_pages();
+        self.set_status("Shortcut removed from Speed Dial");
     }
 
     pub(super) fn add_bookmark(&mut self, value: &str) {
@@ -120,11 +145,7 @@ impl App {
         }
         self.bookmarks = next;
         self.bookmarks_error = None;
-        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
-            *dial = self.bookmarks.bookmarks.clone();
-        }
         self.push_bookmarks();
-        self.reload_start_pages();
         self.set_bookmarks_status("Bookmark added");
     }
 
@@ -155,11 +176,7 @@ impl App {
         }
         self.bookmarks = next;
         self.bookmarks_error = None;
-        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
-            *dial = self.bookmarks.bookmarks.clone();
-        }
         self.push_bookmarks();
-        self.reload_start_pages();
         self.set_bookmarks_status("Bookmark removed");
     }
 
@@ -260,11 +277,7 @@ impl App {
         }
         self.bookmarks = next;
         self.bookmarks_error = None;
-        if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
-            *dial = self.bookmarks.bookmarks.clone();
-        }
         self.push_bookmarks();
-        self.reload_start_pages();
         self.spawn_bookmark_favicon_sync();
         if added > 0 && organized > 0 {
             self.set_bookmarks_status(&format!(
@@ -296,7 +309,12 @@ impl App {
             }
             let mut seen = std::collections::HashSet::new();
             let mut missing = Vec::new();
-            for bm in self.bookmarks.as_slice() {
+            for bm in self
+                .shortcuts
+                .as_slice()
+                .iter()
+                .chain(self.bookmarks.as_slice().iter())
+            {
                 if let Ok(parsed) = url::Url::parse(&bm.url)
                     && let Some(host) = parsed.host_str()
                 {

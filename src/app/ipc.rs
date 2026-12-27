@@ -859,11 +859,7 @@ impl App {
                 }
                 self.bookmarks = next;
                 self.bookmarks_error = None;
-                if let Ok(mut dial) = self.speed_dial_bookmarks.write() {
-                    *dial = self.bookmarks.bookmarks.clone();
-                }
                 self.push_bookmarks();
-                self.reload_start_pages();
                 self.set_bookmarks_status("Bookmark updated");
             }
             "bookmark.add" => self.add_bookmark(value),

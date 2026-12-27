@@ -245,8 +245,12 @@ struct App {
     loading_tabs: HashSet<TabId>,
     /// Per-tab zoom scale factor (default `1.0`).
     tab_zooms: HashMap<TabId, f64>,
-    /// Shared validated bookmark snapshot for the zero-JS start-page Speed Dial.
-    speed_dial_bookmarks: Arc<RwLock<Vec<Bookmark>>>,
+    /// Dedicated Speed Dial shortcuts store (`shortcuts.json`), decoupled from bookmarks.
+    shortcuts: Bookmarks,
+    shortcuts_path: PathBuf,
+    shortcuts_writable: bool,
+    /// Shared validated shortcut snapshot for the zero-JS start-page Speed Dial.
+    speed_dial_shortcuts: Arc<RwLock<Vec<Bookmark>>>,
     /// Debug-only live-reload paths when `PULSE_DEV_UI=1` is set.
     #[cfg(debug_assertions)]
     dev_ui: Option<dev_ui::DevUiPaths>,
@@ -316,7 +320,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let wallpaper_path = data_directory.join("wallpaper.img");
     let initial_wallpaper = storage::load_initial_wallpaper(&wallpaper_path);
     let wallpaper_bytes = Arc::new(RwLock::new(initial_wallpaper));
-    let speed_dial_bookmarks = Arc::new(RwLock::new(bookmarks.bookmarks.clone()));
+    let shortcuts_path = data_directory.join("shortcuts.json");
+    let (shortcuts, shortcuts_writable, _shortcuts_error) = load_startup_bookmarks(&shortcuts_path);
+    let speed_dial_shortcuts = Arc::new(RwLock::new(shortcuts.bookmarks.clone()));
     // History path. No save on startup. Default OFF every launch. `navigation::`
     // `history_generation` shared `Arc<AtomicU64>`, `0` disabled.
     let history_path = data_directory.join("history.json");
@@ -487,7 +493,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         is_fullscreen: false,
         loading_tabs: HashSet::new(),
         tab_zooms: HashMap::new(),
-        speed_dial_bookmarks,
+        shortcuts,
+        shortcuts_path,
+        shortcuts_writable,
+        speed_dial_shortcuts,
         #[cfg(debug_assertions)]
         dev_ui,
         error: None,

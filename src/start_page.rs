@@ -31,6 +31,17 @@ pub const WORKAROUND_URI: &str = "https://pulse-home.localhost/";
 /// Action link on the zero-JS start page intercepted in native navigation
 /// handling to open the trusted "Add shortcut" bar in chrome.
 pub const ADD_SHORTCUT_ACTION_URI: &str = "https://pulse-home.localhost/add-shortcut";
+pub const REMOVE_SHORTCUT_ACTION_PREFIX: &str = "https://pulse-home.localhost/remove-shortcut?i=";
+
+/// Parses a zero-JS Speed Dial remove action URI (`?i=0`..`?i=11`).
+pub fn parse_remove_shortcut_index(uri: &str) -> Option<usize> {
+    let suffix = uri.strip_prefix(REMOVE_SHORTCUT_ACTION_PREFIX)?;
+    if suffix.is_empty() || suffix.len() > 2 || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let idx = suffix.parse::<usize>().ok()?;
+    (idx < 12).then_some(idx)
+}
 
 /// Canonical URI for the custom local wallpaper image.
 pub const WALLPAPER_CANONICAL_URI: &str = "pulse-home://localhost/wallpaper";
@@ -538,10 +549,10 @@ pub fn render_speed_dial_html(
                 escape_html(&monogram.to_string())
             )
         };
+        let title_escaped = escape_html(raw_title);
         cards.push_str(&format!(
-            "<a class=\"dial-card\" href=\"{}\">{badge}<span class=\"dial-title\">{}</span><span class=\"dial-host\">{}</span></a>",
+            "<div class=\"dial-tile\"><a class=\"dial-card\" href=\"{}\">{badge}<span class=\"dial-title\">{title_escaped}</span><span class=\"dial-host\">{}</span></a><a class=\"dial-remove\" href=\"{REMOVE_SHORTCUT_ACTION_PREFIX}{count}\" aria-label=\"Remove {title_escaped} shortcut\" title=\"Remove shortcut\">&times;</a></div>",
             escape_html(&safe_url),
-            escape_html(raw_title),
             escape_html(clean_host),
         ));
         count += 1;
@@ -1036,5 +1047,44 @@ mod tests {
         assert!(html.contains("165k rules"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>"));
+    }
+
+    #[test]
+    fn parses_remove_shortcut_index_strictly() {
+        assert_eq!(
+            parse_remove_shortcut_index("https://pulse-home.localhost/remove-shortcut?i=0"),
+            Some(0)
+        );
+        assert_eq!(
+            parse_remove_shortcut_index("https://pulse-home.localhost/remove-shortcut?i=11"),
+            Some(11)
+        );
+        assert_eq!(
+            parse_remove_shortcut_index("https://pulse-home.localhost/remove-shortcut?i=12"),
+            None
+        );
+        assert_eq!(
+            parse_remove_shortcut_index("https://pulse-home.localhost/remove-shortcut?i=-1"),
+            None
+        );
+        assert_eq!(
+            parse_remove_shortcut_index("https://pulse-home.localhost/remove-shortcut?i=abc"),
+            None
+        );
+        assert_eq!(
+            parse_remove_shortcut_index("https://example.com/remove-shortcut?i=0"),
+            None
+        );
+        let html = render_speed_dial_html(
+            &[Bookmark {
+                url: "https://github.com/".to_string(),
+                title: "Git<Hub>".to_string(),
+                folder: None,
+            }],
+            &HashMap::new(),
+        );
+        assert!(html.contains("class=\"dial-tile\""));
+        assert!(html.contains("https://pulse-home.localhost/remove-shortcut?i=0"));
+        assert!(html.contains("aria-label=\"Remove Git&lt;Hub&gt; shortcut\""));
     }
 }

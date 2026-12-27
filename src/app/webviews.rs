@@ -420,6 +420,15 @@ impl App {
                     }
                     return false;
                 }
+                if let Some(idx) = start_page::parse_remove_shortcut_index(&url) {
+                    let from_start_page = tab_url_for_nav
+                        .read()
+                        .is_ok_and(|current| current.as_str() == START_PAGE_URL);
+                    if from_start_page {
+                        let _ = proxy.send_event(BrowserEvent::ShortcutRemoveRequested(idx));
+                    }
+                    return false;
+                }
                 // `about:blank` is only for the initial blank document. The
                 // exact start page is an explicit exception to the reserved
                 // `pulse-home` namespace; all lookalikes are rejected.
@@ -445,7 +454,7 @@ impl App {
             .with_browser_extensions_enabled(true)
             .with_initialization_script(anchor_state.build_script());
         let prefs = Arc::clone(&self.preferences);
-        let speed_dial = Arc::clone(&self.speed_dial_bookmarks);
+        let speed_dial = Arc::clone(&self.speed_dial_shortcuts);
         let host_favicons = Arc::clone(&self.host_favicons);
         let wallpaper_bytes = Arc::clone(&self.wallpaper_bytes);
         let shield_engine_for_home = Arc::clone(&self.shield_engine);
