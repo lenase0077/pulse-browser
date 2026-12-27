@@ -43,7 +43,7 @@ use super::security::{
 };
 use super::storage::{MAX_HOST_FAVICONS, save_host_favicons};
 use super::types::{
-    BrowserEvent, DownloadRecord, DrawerPanel, HOME, PERMISSION_CHECK_TIMEOUT, PanelMode,
+    BrowserEvent, DownloadRecord, HOME, PERMISSION_CHECK_TIMEOUT, PanelMode,
     SLEEP_SWEEP_INTERVAL, START_PAGE_URL, WorkspaceId,
 };
 
@@ -561,6 +561,7 @@ impl ApplicationHandler<BrowserEvent> for App {
                 if !self.tabs.contains(tab) {
                     return;
                 }
+                let mut saved_host_for_bookmarks: Option<String> = None;
                 match data_uri {
                     Some(uri) => {
                         if !self.private_tabs.contains(&tab)
@@ -577,7 +578,7 @@ impl ApplicationHandler<BrowserEvent> for App {
                                     } else if map.len() < MAX_HOST_FAVICONS
                                         || map.contains_key(&key)
                                     {
-                                        map.insert(key, uri.clone());
+                                        map.insert(key.clone(), uri.clone());
                                         true
                                     } else {
                                         false
@@ -587,6 +588,7 @@ impl ApplicationHandler<BrowserEvent> for App {
                             if let Some(snapshot) = snapshot_to_save {
                                 let path = self.favicons_path.clone();
                                 thread::spawn(move || save_host_favicons(&path, &snapshot));
+                                saved_host_for_bookmarks = Some(key);
                             }
                         }
                         self.tab_favicons.insert(tab, uri);
@@ -596,11 +598,16 @@ impl ApplicationHandler<BrowserEvent> for App {
                     }
                 }
                 self.push_tabs();
-                if self.current_show_bookmarks_bar()
-                    || self.panel_mode != PanelMode::Closed
-                    || self.drawer_panel == DrawerPanel::Bookmarks
-                {
-                    self.push_bookmarks();
+                if let Some(updated_host) = saved_host_for_bookmarks {
+                    let has_matching_bookmark = self.bookmarks.iter().any(|bm| {
+                        Url::parse(&bm.url)
+                            .ok()
+                            .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+                            .is_some_and(|h| h == updated_host)
+                    });
+                    if has_matching_bookmark {
+                        self.push_bookmarks();
+                    }
                 }
             }
             #[cfg(windows)]

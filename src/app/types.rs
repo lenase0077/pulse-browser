@@ -197,8 +197,8 @@ pub(super) struct BookmarkView<'a> {
     pub(super) title: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) folder: Option<&'a str>,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub(super) favicon: &'a str,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(super) favicon: String,
 }
 
 #[derive(Deserialize)]

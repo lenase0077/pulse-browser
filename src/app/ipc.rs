@@ -481,7 +481,7 @@ impl App {
                 }
                 self.last_active.insert(keep, Instant::now());
                 self.sync_visibility();
-                self.push_ui(true);
+                self.push_tab_ui(true);
                 self.save_session();
                 self.set_status("Closed other tabs");
             }

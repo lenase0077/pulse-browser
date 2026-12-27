@@ -1,9 +1,12 @@
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use pulse_browser::preferences::LayoutMode;
 use pulse_browser::tabs::TabId;
+use url::Url;
 use winit::event_loop::ActiveEventLoop;
 #[cfg(windows)]
 use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
@@ -65,6 +68,89 @@ use super::types::{
     START_PAGE_URL,
 };
 
+const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes = input.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.chunks_exact(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push((c << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+fn build_pulse_protocol_response(
+    uri: &str,
+    html_body: Vec<u8>,
+    host_favicons: &RwLock<HashMap<String, String>>,
+) -> Response<Cow<'static, [u8]>> {
+    if let Ok(parsed) = Url::parse(uri)
+        && parsed.path() == "/favicon"
+    {
+        let host = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "host")
+            .map(|(_, v)| v.trim().to_ascii_lowercase())
+            .filter(|h| {
+                !h.is_empty()
+                    && h.is_ascii()
+                    && !h.chars().any(|c| {
+                        c.is_whitespace() || matches!(c, '/' | '\\' | '@' | '?' | '#' | ':')
+                    })
+            });
+        if let Some(host) = host
+            && let Ok(map) = host_favicons.read()
+            && let Some(data_uri) = start_page::lookup_host_favicon(&map, &host)
+            && let Some(b64) = data_uri.strip_prefix("data:image/png;base64,")
+            && let Some(png) = decode_base64(b64)
+            && png.len() >= PNG_MAGIC.len()
+            && png[..PNG_MAGIC.len()] == PNG_MAGIC
+        {
+            return Response::builder()
+                .header(CONTENT_TYPE, "image/png")
+                .header(HeaderName::from_static("cache-control"), "max-age=300")
+                .body(Cow::Owned(png))
+                .expect("static favicon response is valid");
+        }
+        return Response::builder()
+            .status(404)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .header(HeaderName::from_static("cache-control"), "no-store")
+            .body(Cow::Borrowed(&[][..]))
+            .expect("static 404 response is valid");
+    }
+    Response::builder()
+        .header(CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(HeaderName::from_static("cache-control"), "no-store")
+        .body(Cow::Owned(html_body))
+        .expect("static response is valid")
+}
+
 fn load_chrome_html(#[cfg(debug_assertions)] dev_ui: &Option<dev_ui::DevUiPaths>) -> Vec<u8> {
     #[cfg(debug_assertions)]
     if let Some(paths) = dev_ui {
@@ -80,21 +166,18 @@ impl App {
     ) -> Result<WebView, Box<dyn std::error::Error>> {
         let size = window.inner_size().to_logical::<u32>(window.scale_factor());
         let proxy = self.proxy.clone();
+        let chrome_favicons = Arc::clone(&self.host_favicons);
         #[cfg(debug_assertions)]
         let dev_ui = self.dev_ui.clone();
         let layout = self.current_layout();
         let show_bookmarks_bar = self.current_show_bookmarks_bar();
         let chrome_builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_custom_protocol("pulse".into(), move |_id, _request| {
+            .with_custom_protocol("pulse".into(), move |_id, request| {
                 let body = load_chrome_html(
                     #[cfg(debug_assertions)]
                     &dev_ui,
                 );
-                Response::builder()
-                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
-                    .header(HeaderName::from_static("cache-control"), "no-store")
-                    .body(body.into())
-                    .expect("static response is valid")
+                build_pulse_protocol_response(&request.uri().to_string(), body, &chrome_favicons)
             })
             .with_url(CHROME_URL)
             .with_bounds(chrome_bounds(
@@ -740,14 +823,11 @@ impl App {
         let layout = self.current_layout();
         let show_bookmarks_bar = self.current_show_bookmarks_bar();
         let proxy = self.proxy.clone();
+        let settings_favicons = Arc::clone(&self.host_favicons);
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_custom_protocol("pulse".into(), move |_id, _request| {
+            .with_custom_protocol("pulse".into(), move |_id, request| {
                 let body = include_bytes!("../settings.html").to_vec();
-                Response::builder()
-                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
-                    .header(HeaderName::from_static("cache-control"), "no-store")
-                    .body(body.into())
-                    .expect("static response is valid")
+                build_pulse_protocol_response(&request.uri().to_string(), body, &settings_favicons)
             })
             .with_url(CHROME_SETTINGS_URL)
             .with_bounds(page_bounds(
@@ -937,23 +1017,16 @@ impl App {
             self.drawer_width,
         );
         let proxy = self.proxy.clone();
+        let drawer_favicons = Arc::clone(&self.host_favicons);
         #[cfg(debug_assertions)]
         let dev_ui = self.dev_ui.clone();
         let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_custom_protocol("pulse".into(), move |_id, _request| {
-                #[cfg(debug_assertions)]
-                let body = if let Some(ref paths) = dev_ui {
-                    dev_ui::read_asset_bytes(&paths.chrome, include_bytes!("../chrome.html"))
-                } else {
-                    include_bytes!("../chrome.html").to_vec()
-                };
-                #[cfg(not(debug_assertions))]
-                let body = include_bytes!("../chrome.html").to_vec();
-                Response::builder()
-                    .header(CONTENT_TYPE, "text/html; charset=utf-8")
-                    .header(HeaderName::from_static("cache-control"), "no-store")
-                    .body(body.into())
-                    .expect("static response is valid")
+            .with_custom_protocol("pulse".into(), move |_id, request| {
+                let body = load_chrome_html(
+                    #[cfg(debug_assertions)]
+                    &dev_ui,
+                );
+                build_pulse_protocol_response(&request.uri().to_string(), body, &drawer_favicons)
             })
             .with_url(CHROME_DRAWER_URL)
             .with_bounds(drawer_bounds(
@@ -1183,19 +1256,16 @@ impl App {
 
             let proxy = self.proxy.clone();
             let load_proxy = self.proxy.clone();
+            let popup_favicons = Arc::clone(&self.host_favicons);
             #[cfg(debug_assertions)]
             let dev_ui = self.dev_ui.clone();
             let builder = WebViewBuilder::new_with_web_context(&mut self.web_context)
-                .with_custom_protocol("pulse".into(), move |_id, _request| {
+                .with_custom_protocol("pulse".into(), move |_id, request| {
                     let body = load_chrome_html(
                         #[cfg(debug_assertions)]
                         &dev_ui,
                     );
-                    Response::builder()
-                        .header(CONTENT_TYPE, "text/html; charset=utf-8")
-                        .header(HeaderName::from_static("cache-control"), "no-store")
-                        .body(body.into())
-                        .expect("static response is valid")
+                    build_pulse_protocol_response(&request.uri().to_string(), body, &popup_favicons)
                 })
                 .with_url(CHROME_BOOKMARK_MENU_URL)
                 .with_download_started_handler(|_url, _path| false)
@@ -1332,5 +1402,56 @@ impl App {
                 main.focus_window();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_base64_and_rejects_malformed() {
+        assert_eq!(decode_base64("Zg==").as_deref(), Some(b"f".as_slice()));
+        assert_eq!(decode_base64("Zm8=").as_deref(), Some(b"fo".as_slice()));
+        assert_eq!(decode_base64("Zm9v").as_deref(), Some(b"foo".as_slice()));
+        assert_eq!(
+            decode_base64("Zm9vYmFy").as_deref(),
+            Some(b"foobar".as_slice())
+        );
+        assert_eq!(decode_base64(""), None);
+        assert_eq!(decode_base64("abc"), None);
+        assert_eq!(decode_base64("Zg=a"), None);
+    }
+
+    #[test]
+    fn pulse_protocol_serves_png_favicon_and_404s_missing() {
+        let map = RwLock::new(HashMap::from([(
+            "example.com".to_string(),
+            // PNG magic + 4 zero bytes in base64: [0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0,0,0,0]
+            "data:image/png;base64,iVBORw0KGgoAAAAA".to_string(),
+        )]));
+        let ok = build_pulse_protocol_response(
+            "http://pulse.localhost/favicon?host=example.com",
+            b"<html>".to_vec(),
+            &map,
+        );
+        assert_eq!(ok.status(), 200);
+        assert_eq!(ok.headers().get(CONTENT_TYPE).unwrap(), "image/png");
+        assert_eq!(&ok.body()[..8], &PNG_MAGIC);
+
+        let missing = build_pulse_protocol_response(
+            "http://pulse.localhost/favicon?host=unknown.example",
+            b"<html>".to_vec(),
+            &map,
+        );
+        assert_eq!(missing.status(), 404);
+
+        let html =
+            build_pulse_protocol_response("http://pulse.localhost/", b"<html>".to_vec(), &map);
+        assert_eq!(html.status(), 200);
+        assert_eq!(
+            html.headers().get(CONTENT_TYPE).unwrap(),
+            "text/html; charset=utf-8"
+        );
     }
 }

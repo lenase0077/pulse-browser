@@ -114,7 +114,7 @@ impl App {
         self.pages.insert(id, page);
         self.settings_open = false;
         self.sync_visibility();
-        self.push_ui(true);
+        self.push_tab_ui(true);
         Ok(())
     }
 
@@ -195,7 +195,7 @@ impl App {
         self.settings_open = false;
         self.dismiss_transient_chrome_panels();
         self.sync_visibility();
-        self.push_ui(true);
+        self.push_tab_ui(true);
         Ok(())
     }
 
@@ -242,7 +242,7 @@ impl App {
         self.settings_open = false;
         self.dismiss_transient_chrome_panels();
         self.sync_visibility();
-        self.push_ui(true);
+        self.push_tab_ui(true);
         Ok(())
     }
 
@@ -435,7 +435,7 @@ impl App {
         self.sync_visibility();
         // Only force the address bar when the active tab changed; closing a
         // background tab must not discard an in-progress address edit.
-        self.push_ui(was_active);
+        self.push_tab_ui(was_active);
         true
     }
 

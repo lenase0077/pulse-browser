@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
   <title>Pulse Settings</title>
   <style>
     :root {
@@ -2019,8 +2019,9 @@
           });
           const icon = document.createElement('span');
           icon.className = 'bm-mgr-icon';
-          if (typeof item.favicon === 'string' && item.favicon.startsWith('data:image/png;base64,')) {
+          if (typeof item.favicon === 'string' && (item.favicon.startsWith('data:image/png;base64,') || item.favicon.startsWith('/favicon?host='))) {
             const img = document.createElement('img');
+            img.loading = 'lazy';
             img.src = item.favicon;
             img.alt = '';
             icon.append(img);

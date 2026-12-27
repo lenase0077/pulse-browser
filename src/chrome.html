@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
   <title>Pulse Browser</title>
   <style>
     :root {
@@ -4190,6 +4190,9 @@
         );
         if (fallback) fallback.focus();
       };
+      const isSafeFaviconSrc = src =>
+        typeof src === 'string' && (src.startsWith('data:image/png;base64,') || src.startsWith('/favicon?host='));
+
       let bookmarkMenuTrigger = null;
       const bookmarkMenuState = {
         mode: '',
@@ -4518,9 +4521,10 @@
 
           const icon = document.createElement('span');
           icon.className = 'bm-dropdown-icon';
-          if (typeof item.favicon === 'string' && item.favicon.startsWith('data:image/png;base64,')) {
+          if (isSafeFaviconSrc(item && item.favicon)) {
             const img = document.createElement('img');
             img.className = 'favicon-img';
+            img.loading = 'lazy';
             img.src = item.favicon;
             img.alt = '';
             icon.append(img);
@@ -4862,9 +4866,10 @@
           const mono = document.createElement('span');
           mono.className = 'bookmark-monogram';
           mono.setAttribute('aria-hidden', 'true');
-          if (item && typeof item.favicon === 'string' && item.favicon.startsWith('data:image/png;base64,')) {
+          if (isSafeFaviconSrc(item && item.favicon)) {
             const img = document.createElement('img');
             img.className = 'favicon-img';
+            img.loading = 'lazy';
             img.src = item.favicon;
             img.alt = '';
             mono.append(img);
@@ -4922,7 +4927,9 @@
         if (openPanel === 'bookmark-menu' || (isBookmarkMenuSurface && bookmarkMenuState.mode)) {
           renderBookmarkMenu();
         }
-        renderBookmarksManager();
+        if (isDrawerSurface) {
+          renderBookmarksManager();
+        }
       };
       let managerBookmarkFolder = '';
       let managerBookmarkQuery = '';
@@ -4964,7 +4971,7 @@
           const hay = `${item.title || ''} ${item.url || ''} ${folder}`.toLowerCase();
           return hay.includes(q);
         });
-        const rows = filtered.map(item => {
+        const rows = filtered.slice(0, 500).map(item => {
           const itemUrl = String(item.url || '').trim();
           const itemTitle = String(item.title || tabLabel(itemUrl)).trim();
           const itemFolder = typeof item.folder === 'string' ? item.folder.trim() : '';
@@ -5017,8 +5024,9 @@
           open.addEventListener('click', () => send('bookmark.open', JSON.stringify({ url: itemUrl })));
           const icon = document.createElement('span');
           icon.className = 'bm-manager-icon';
-          if (typeof item.favicon === 'string' && item.favicon.startsWith('data:image/')) {
+          if (isSafeFaviconSrc(item && item.favicon)) {
             const img = document.createElement('img');
+            img.loading = 'lazy';
             img.src = item.favicon;
             img.alt = '';
             icon.append(img);

@@ -383,6 +383,22 @@ impl App {
         }
     }
 
+    /// Fast tab-scoped UI push for open/close/switch operations (~1–2 KB).
+    /// Deliberately avoids re-serializing bookmarks, history, preferences,
+    /// downloads, or mods/extensions.
+    pub(super) fn push_tab_ui(&self, force_address: bool) {
+        self.push_tabs();
+        self.push_address(force_address);
+        self.push_nav_state();
+        self.push_loading();
+        self.push_zoom();
+        self.push_shield();
+        self.push_site_permissions();
+        self.push_bookmarked_only();
+        self.push_performance();
+        self.sync_window_title();
+    }
+
     pub(super) fn push_ui(&self, force_address: bool) {
         self.push_tabs();
         self.push_address(force_address);
@@ -417,7 +433,8 @@ impl App {
                 let favicon = favicons_guard
                     .as_deref()
                     .and_then(|map| start_page::lookup_host_favicon(map, &host))
-                    .unwrap_or("");
+                    .map(|_| format!("/favicon?host={host}"))
+                    .unwrap_or_default();
                 BookmarkView {
                     url: &bm.url,
                     title: &bm.title,
